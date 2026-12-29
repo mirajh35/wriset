@@ -1,0 +1,322 @@
+% WriSet: pomocné příkazy pro dokument.tex. Tento soubor není potřeba měnit.
+% Copyright (C) 2026 mirajh
+% SPDX-License-Identifier: GPL-3.0-or-later
+% --- písma (bez automatických náhrad znaků, text je už typograficky správně)
+\defaultfontfeatures{}\defaultfontfeatures[\rmfamily]{}
+\newcommand\sazbanahradni{}
+\IfFontExistsTF{DejaVu Sans}{%
+  \directlua{luaotfload.add_fallback("nahradni",{"DejaVu Sans:mode=node;"})}%
+  \renewcommand\sazbanahradni{RawFeature={fallback=nahradni}}}{}
+\newcommand\sazbapismo[2]{\expandafter\sazbapismob\expandafter{\sazbanahradni}{#1}{#2}}
+\newcommand\sazbapismob[3]{#3{#2}[#1]}
+\newcommand\sazbasoubor[5]{\expandafter\sazbasouborb\expandafter{\sazbanahradni}{#1}{#2}{#3}{#4}{#5}}
+\newcommand\sazbasouborb[6]{#2{#3}[BoldFont=#4,ItalicFont=#5,BoldItalicFont=#6,#1]}
+\newcommand\najdipismo[2]{%
+  \IfFontExistsTF{#1}{\sazbapismo{#1}{#2}}{%
+    \typeout{SAZBA-CHYBI-PISMO: #1}%
+    \IfFontExistsTF{Libertinus Serif}{\sazbapismo{Libertinus Serif}{#2}}{%
+      #2{lmroman10-regular.otf}[BoldFont=lmroman10-bold.otf,ItalicFont=lmroman10-italic.otf,BoldItalicFont=lmroman10-bolditalic.otf]}}}
+\newcommand\sazbatab{\newfontfamily\tabpismo}
+\newcommand\najdimono[2]{%
+  \IfFontExistsTF{#1}{\sazbapismo{#1}{#2}}{%
+    \typeout{SAZBA-CHYBI-PISMO: #1}%
+    #2{lmmono10-regular.otf}[BoldFont=lmmonolt10-bold.otf,ItalicFont=lmmono10-italic.otf,BoldItalicFont=lmmonolt10-boldoblique.otf]}}
+% --- obrázky, které se nevejdou, se posunou na další stránku a text pokračuje
+% strana, na které jsou jen přesunuté obrázky, začíná nahoře (LaTeX je jinak dává doprostřed)
+\makeatletter\setlength\@fptop{0pt}\setlength\@fpbot{0pt plus 1fil}\makeatother
+\renewcommand\topfraction{.9}\renewcommand\bottomfraction{.7}\renewcommand\textfraction{.08}\renewcommand\floatpagefraction{.8}
+\setlength\intextsep{3mm plus 1mm minus .5mm}\setlength\textfloatsep{5mm plus 2mm minus 1mm}\setlength\floatsep{4mm plus 1mm minus 1mm}
+\renewcommand\sectionmark[1]{}\renewcommand\subsectionmark[1]{}
+\setlist{nosep}\setlistdepth{15}\renewlist{itemize}{itemize}{15}\renewlist{enumerate}{enumerate}{15}
+\ifdefined\extrafloats\extrafloats{200}\fi
+% --- záhlaví a zápatí
+\pagestyle{fancy}\fancyhf{}\renewcommand\headrulewidth{0pt}
+\directlua{dofile("wriset.lua") }
+\newattribute\sazbahfa\directlua{sazba.a_hf=\the\allocationnumber}\newattribute\sazbaida\directlua{sazba.a_id=\the\allocationnumber}\newbox\sazbabox\newcount\sazbarezim\newcount\sazbakap
+\directlua{sazba.b=\number\sazbabox\space }
+\makeatletter
+% rozměry a záhlaví stylů stránek: s1h = záhlaví, s1f = zápatí, na konci l = levá strana, f = první strana
+\newcommand\sazbadefstr[2]{\@namedef{sazbag@#1}{#2}\@namedef{sazbaex@#1h}{0pt}\@namedef{sazbaex@#1f}{0pt}}
+\newcommand\sazbadefpruh[2]{\@namedef{sazbapr@#1}{#2}}
+\newcommand\sazbahlav[1]{\ifcsname sazbapr@#1\endcsname\vbox to\headheight{\csname sazbapr@#1\endcsname\vss}\fi\hss}
+\newcommand\sazbapata[1]{\ifcsname sazbapr@#1\endcsname\vtop{\kern\z@\csname sazbapr@#1\endcsname}\fi\hss}
+\newcommand\sazbapruh[1]{\hsize#1\@parboxrestore\parskip\z@\sazbahfa=1\relax}
+\newcommand\sazbastylstr[5]{\@namedef{ps@#1}{\let\@mkboth\@gobbletwo\let\sectionmark\@gobble\let\subsectionmark\@gobble
+  \def\@oddhead{\sazbahlav{#2}}\def\@evenhead{\sazbahlav{#3}}\def\@oddfoot{\sazbapata{#4}}\def\@evenfoot{\sazbapata{#5}}}}
+% záhlaví vyšší, než má nastaveno styl, si vezme místo z textu
+\newcommand\sazbazmer[4]{\begingroup\let\label\@gobble\setbox\z@\vbox{\csname sazbapr@#1#3\endcsname}%
+  \dimen@\dimexpr\ht\z@+\dp\z@-#4\relax\ifdim\dimen@>\csname sazbaex@#1#2\endcsname\relax
+  \expandafter\xdef\csname sazbaex@#1#2\endcsname{\the\dimen@}\fi\endgroup}
+\gdef\sazbapot{}\gdef\sazbafmt{arabic}
+\newcommand\sazbapotom[1]{\gdef\sazbapot{#1}}
+\newcommand\sazbacisstr[2]{\csname @#1\endcsname{\numexpr\c@page+#2\relax}}
+\newcommand\sazbastrsvisle{\global\topmargin\dimexpr\sgtop-1in\relax
+  \global\headheight\dimexpr\sghh+\csname sazbaex@\sgk h\endcsname\relax\global\headsep\sghs\global\footskip\sgfs
+  \global\textheight\dimexpr\sgH-\sgtop-\headheight-\headsep-\sgbot-\footskip-\sgfh-\csname sazbaex@\sgk f\endcsname\relax
+  \ifdim\textheight<30mm \global\textheight30mm \fi
+  \global\@colht\textheight\global\@colroom\textheight\global\vsize\textheight\global\let\sazbafmt\sazbafmt
+  \edef\@tempa{\gdef\noexpand\thepage{\noexpand\csname @\sazbafmt\endcsname\noexpand\c@page}}\@tempa}
+\newcommand\sazbastrvodor{\global\oddsidemargin\dimexpr\sglic-1in\relax\global\evensidemargin\dimexpr\sgrub-1in\relax}
+\newcommand\sazbasvisle[1]{\begingroup\def\sgk{#1}\csname sazbag@#1\endcsname\sazbastrsvisle\endgroup}
+\newcommand\sazbaposun[1]{\begingroup\def\sgk{#1}\csname sazbag@#1\endcsname\sazbastrsvisle\sazbastrvodor\endgroup}
+\newcommand\sazbastranka[1]{\gdef\sazbapot{}\begingroup\def\sgk{#1}\csname sazbag@#1\endcsname
+  \global\paperwidth\sgW\global\paperheight\sgH\global\pagewidth\sgW\global\pageheight\sgH\sazbastrsvisle\sazbastrvodor
+  \global\textwidth\sgsir\endgroup\hsize\textwidth\global\hsize\textwidth\global\columnwidth\textwidth\global\linewidth\textwidth\global\headwidth\textwidth}
+\ifdefined\AddToHook\AddToHook{shipout/after}{\let\@tempa\sazbapot\gdef\sazbapot{}\@tempa}\fi
+\makeatother
+% --- pomocné příkazy
+\newcommand\sazbamezinadpisy[2]{\vspace{\dimexpr\csname nad#2\endcsname-\csname pod#1\endcsname\relax}}
+\newcommand\zlom{\unskip\hfil\break\ignorespaces}
+\makeatletter
+\newcommand\sazbastrana[1]{\def\@tempa{#1}\def\@tempb{even}%
+  \ifx\@tempa\@tempb \ifodd\c@page\thispagestyle{empty}\null\clearpage\fi
+  \else \ifodd\c@page\else\thispagestyle{empty}\null\clearpage\fi\fi}
+% první kapitola na stránce: zapisuje se do souboru jako obsah, takže nezávisí na značkách TeXu
+\newcount\sazbastr \newcount\sazbahl \def\sazbaL{}\def\sazbaR{}\newwrite\sazbazah
+\ifdefined\AddToHook\AddToHook{shipout/before}{\global\advance\sazbastr1 }\else
+  \AtBeginShipout{\global\advance\sazbastr1 }\fi
+\newcommand\sazbahlava[4]{%
+  \ifnum#2=1 \ifcsname sazbaL@#1\endcsname\else\expandafter\gdef\csname sazbaL@#1\endcsname{#3}\fi\fi
+  \ifcsname sazbaR@#1\endcsname\else\expandafter\gdef\csname sazbaR@#1\endcsname{#4}\fi
+  \expandafter\gdef\csname sazbaBL@#1\endcsname{#3}\expandafter\gdef\csname sazbaBR@#1\endcsname{#4}}
+\def\sazbacislo{\the\sazbastr}
+% číslo poslední strany; obyčejný \label by se za sloupci sázenými přes multicol ztratil
+\ifdefined\AddToHook
+  \AddToHook{shipout/before}{\xdef\sazbaposl{\the\c@page}}\def\sazbakonec{}
+  \AddToHook{enddocument/afterlastpage}{\immediate\write\@auxout{\string\newlabel{sazba:konec}{{}{\sazbaposl}{}{}{}}}}
+\else\def\sazbakonec{\label{sazba:konec}}\fi
+\newcommand\sazbaznak[2]{\begingroup\let\label\@gobble
+  \protected@xdef\sazbaR{#2}\ifnum#1=1 \global\let\sazbaL\sazbaR\fi
+  \let\sazbacislo\relax
+  \edef\@tempa{\write\sazbazah{\string\sazbahlava{\sazbacislo}{#1}{\unexpanded\expandafter{\sazbaL}}{\unexpanded\expandafter{\sazbaR}}}}%
+  \let\protect\@unexpandable@protect\@tempa\endgroup}
+% název kapitoly v záhlaví, případně verzálkami podle stylu záhlaví
+\newcommand\sazbahltext[1]{\expandafter\let\expandafter\@tempa\csname#1\endcsname\expandafter\sazbapisma\expandafter{\@tempa}}
+\let\sazbapisma\@firstofone
+\newcommand\sazbaze[1]{\begingroup\sazbahl=\numexpr\sazbastr+1\relax
+  \ifcsname sazba#1@\the\sazbahl\endcsname\sazbahltext{sazba#1@\the\sazbahl}\else\advance\sazbahl by-1 \sazbahledej#1\fi\endgroup}
+\newcommand\sazbahledej[1]{\ifnum\sazbahl>0
+  \ifcsname sazbaB#1@\the\sazbahl\endcsname\sazbahltext{sazbaB#1@\the\sazbahl}\else\advance\sazbahl by-1 \sazbahledej#1\fi\fi}
+\newcommand\sazbaleva{\sazbaze L}
+\newcommand\sazbaprava{\sazbaze R}
+\DeclareRobustCommand\sazbacn[2]{\ifcase\sazbakap#1\enspace#2\or#1\or#2\fi}
+% mezera nad prvním odstavcem strany; bez této čáry by ji TeX zahodil
+\newcommand\sazbahore{\par\hrule height\z@\nobreak\kern-\topskip\nobreak\kern.12\baselineskip}
+% oříznutý obrázek: [velikost výřezu]{posun zleva}{posun shora}{šířka a}{výška celého obrázku}{soubor}
+\define@key{sazbavyr}{width}{\def\sazbavw{#1}}\define@key{sazbavyr}{height}{\def\sazbavh{#1}}
+\newcommand\sazbavyrez[6][]{\begingroup\setkeys{sazbavyr}{#1}%
+  \setbox\z@\hbox{\includegraphics[width=#4,height=#5]{#6}}%
+  \setbox\z@\hbox to\sazbavw{\kern-\dimexpr#2\relax\lower\dimexpr#5-#3-\sazbavh\relax\box\z@\hss}%
+  \ht\z@\sazbavh\dp\z@\z@ \pdfvariable xformmargin=\z@
+  \immediate\saveboxresource\z@\leavevmode\useboxresource\lastsavedboxresourceindex\endgroup}
+% malé písmeno v kapitálkách; písmo, které kapitálky nemá, dostane zmenšené velké písmeno
+\DeclareRobustCommand\sazbamale[1]{\ifnum\directlua{sazba.kapitalky()}=1 #1\else
+  {\fontsize{\the\dimexpr.8\dimexpr\f@size pt\relax\relax}{\f@baselineskip}\selectfont\uppercase{#1}}\fi}
+% otočený nebo převrácený obrázek: [výsledný rozměr]{úhel proti hodinovým ručičkám}{h vodorovně, v svisle}{obrázek}
+\newcommand\sazbaotoc[4][]{\begingroup\setbox\z@\hbox{#4}%
+  \@tfor\sazbal:=#3\do{\setbox\z@\hbox{\if h\sazbal\scalebox{-1}[1]{\box\z@}\else\scalebox{1}[-1]{\box\z@}\fi}}%
+  \setbox\z@\hbox{\rotatebox{#2}{\box\z@}}\leavevmode\raise\dp\z@\box\z@\endgroup}
+% sloupce: mezera mezi nimi, tloušťka a barva čáry
+\newcommand\sazbasloupce[3]{\par\setlength\columnsep{#1}\setlength\columnseprule{#2}\def\columnseprulecolor{\color[HTML]{#3}}%
+  \setlength\multicolsep{0pt}\setlength\premulticols{3\baselineskip}\setlength\postmulticols{0pt}}
+% dělení slov: podle jiného jazyka, nebo vůbec
+\DeclareRobustCommand\sazbahyf[1]{\ifcsname l@#1\endcsname\hyphenrules{#1}\else
+  \typeout{SAZBA-CHYBI-DELENI: #1}\hyphenrules{nohyphenation}\fi}
+\DeclareRobustCommand\sazbajazyk[2]{{\sazbahyf{#1}#2}}
+\newcommand\sazbanedel{\hyphenpenalty=10000 \exhyphenpenalty=10000 }
+% prostrkané písmo: \sazbaprostrk{mezera navíc}{text}, mezery vkládá wriset.lua
+\newattribute\sazbapro\directlua{sazba.a_pro=\the\allocationnumber}
+\DeclareRobustCommand\sazbaprostrk[2]{{\sazbapro=\dimexpr#1\relax #2}}
+% iniciála: {počet řádků}{mezera k textu}{písmena}; za krátkým odstavcem se vynechá zbytek její výšky
+\newcommand\sazbainiciala[3]{\leavevmode\ifnum0\ifnum\sazbaobpar=1 \ifnum\sazbaobstav=1 1\fi\fi>\z@#3\else
+  \begingroup\setbox\z@\hbox{#3}\dimen@\fontcharht\font`E\relax\ifdim\ht\z@>\dimen@\dimen@\ht\z@\fi\dimen@ii\dimexpr\baselineskip*(#1-1)\relax
+  \setbox\z@\hbox{\fontsize{\directlua{tex.sprint(string.format("\@percentchar.3f",\f@size*(\number\dimen@+\number\dimen@ii)/\number\dimen@))}}{\z@}\selectfont#3\kern\dimexpr#2+1.2pt\relax}%
+  \setbox\z@\hbox{\lower\dimen@ii\box\z@}\ht\z@\z@\dp\z@\z@
+  \xdef\@tempa{\the\wd\z@}\setbox\z@\hbox{\kern-\parindent\kern-\@tempa\box\z@}\box\z@\endgroup
+  \hangindent\@tempa\hangafter-#1\relax\fi}
+\newcommand\sazbapodinicialou[1]{\ifnum\prevgraf<#1 \nobreak\vskip\dimexpr\baselineskip*(#1-\prevgraf)\relax\fi}
+% zvýraznění textu: \sazbazvyr{barva}{text}, - místo barvy ho uvnitř jiného zvýraznění vypne; podklad kreslí wriset.lua
+\newattribute\sazbazva\directlua{sazba.a_zv=\the\allocationnumber}
+\DeclareRobustCommand\sazbazvyr[2]{{\if-#1\sazbazva=-"7FFFFFFF\else\sazbazva="#1\fi\relax #2}}
+% tabulátor uvnitř řádku; zarážky: {poloha v mm a druh l, c, r, d, případně výplň . _ -}{pravidelný krok}{začátek řádku}
+\newattribute\sazbataba\directlua{sazba.a_tab=\the\allocationnumber}
+\newcommand\sazbazarazky[3]{\directlua{sazba.zarazky("#1",#2,#3)}}
+\newcommand\sazbatabulator[1][0]{\ifmmode\else\leavevmode\fi\nobreak{\sazbataba=\directlua{sazba.tabulator(#1)}\hskip1em\relax}\hbox{}}
+% vzhled jednoho nadpisu, který se liší od ostatních téže úrovně
+\let\sazbajinak\relax
+% obrázek hned pod nadpisem, za kterým nenásleduje text: nepřesouvá se sám, na další stranu jde i s nadpisem
+% \sazbapredobr je před nadpisem: dřívější obrázky, které ještě čekají, musí být vysázené první
+\newcommand\sazbapredobr{\par\ifx\@deferlist\@empty\else\newpage\ifx\@deferlist\@empty\else\clearpage\fi\fi}
+\newenvironment{obrazekpodnadpisem}{\par\ifx\@deferlist\@empty
+    \def\@tempa{\setbox\sazbabox\vbox\bgroup\hsize\columnwidth\@parboxrestore\color@begingroup}%
+    \def\sazbakonobr{\par\color@endgroup\egroup
+      \nobreak\vskip\intextsep\nointerlineskip\box\sazbabox\@nobreakfalse\vskip\intextsep}%
+  \else\def\@tempa{\figure[!htb]}\let\sazbakonobr\endfigure\fi\@tempa}{\sazbakonobr}
+\newcommand\sazbasmizlomit{\par\@nobreakfalse\everypar{}\clubpenalty\@clubpenalty\penalty-51 }
+% kontrola: co se opravdu dostalo na stranu a které nedělitelné prvky se na ni nevešly
+\protected\def\sazbaz#1{\latelua{sazba.je(#1)}}
+\newcommand\sazbaid[1]{\sazbaida=#1\relax}
+\directlua{sazba.zapni()}
+% poznámky pod čarou z tabulek a rámečků se vysází až za nimi
+\newcommand\sazbapozna[1]{\footnotemark\expandafter\xdef\csname sazbapoz@\the\c@footnote\endcsname{\unexpanded{#1}}%
+  \directlua{sazba.poznamka(\the\c@footnote)}}
+\newcommand\sazbavypis[1]{\footnotetext[#1]{\csname sazbapoz@#1\endcsname}}
+\newcommand\sazbapozt{\directlua{sazba.vypis_poznamky()}}
+% rámeček s čarami a pozadím
+\newcommand\sazbakrabice[2]{\leavevmode\begingroup\setbox\sazbabox\hbox{\color@begingroup#2\color@endgroup}%
+  \directlua{sazba.krabice(#1)}\box\sazbabox\endgroup}
+% tabulky: obsah buněk se vysází do krabiček, výšky, čáry a dělení na strany spočítá wriset.lua
+\newcommand\sazbatabulka[1]{\par\directlua{sazba.tabulka{#1}}}
+\newcommand\sazbabunka[2]{\begingroup\def\sazbaindex{#1}\directlua{sazba.bunka_zac()}\setbox\sazbabox\vbox\bgroup\color@begingroup
+  \hsize#2\relax\@parboxrestore\clubpenalty\z@\widowpenalty\z@\displaywidowpenalty\z@\interlinepenalty\z@\@nobreakfalse}
+\newcommand\sazbabkonec{\par\color@endgroup\egroup\directlua{sazba.bunka_kon(\sazbaindex)}\endgroup}
+\newcommand\sazbaradek[1]{\directlua{sazba.radek(#1)}\box\sazbabox}
+\newcommand\sazbatabkonec[2]{\directlua{sazba.hotovo("#1",\the\col@number)}%
+  \ifcase\sazbarezim
+    \if o#1\par\nopagebreak\vskip\LTpre\nopagebreak{#2\box\sazbabox\sazbapozt\par}\nointerlineskip\vspace{\LTpost}%
+    \else\par{#2\box\sazbabox\par}\if p#1\nopagebreak\fi\fi
+  \or\renewcommand\arraystretch{0}\extrarowheight\z@\tabcolsep\z@
+    \begin{longtable}{@{}l@{}}\directlua{sazba.radky()}\end{longtable}\nointerlineskip
+  \else\par\if o#1\vskip\LTpre\fi\unvbox\sazbabox\if o#1\sazbapozt\vskip\LTpost\fi\fi}
+% rejstřík: strany z PDF bez opakování, tečky k pravému okraji, štítek před textem
+\newcommand\sazbastrany[1]{\begingroup\let\sazbapred\@empty
+  \@for\sazbal:=#1\do{\edef\sazbac{\getpagerefnumber{\sazbal}}\ifx\sazbac\sazbapred\else
+    \ifx\sazbapred\@empty\else, \fi\expandafter\pageref\expandafter{\sazbal}\let\sazbapred\sazbac\fi}\endgroup}
+\newcommand\sazbavpravo[1]{\unskip\nobreak\hskip.4em\relax\leaders#1\hskip0pt plus 1fill\nobreak\hskip.4em\relax}
+\newcommand\sazbatecky{\sazbavpravo{\hbox to .5em{\hss.\hss}}}
+\newcommand\sazbastitek[2]{\setbox\z@\hbox{#2}\ifdim\wd\z@>\dimexpr#1-.3em\relax\unhbox\z@\quad\else\hbox to#1{\unhbox\z@\hss}\fi}
+% vodorovná čára ohraničení: odsazení zleva, zprava, tloušťka, barva
+\newcommand\sazbacara[4]{\par\nointerlineskip\moveright#1\hbox{\color[HTML]{#4}\vrule height#3 depth0pt width\dimexpr\linewidth-#1-#2\relax}}
+\newcommand\sazbanad[5]{\par\vskip\parskip\sazbacara{#1}{#2}{#3}{#4}\nobreak\prevdepth=0pt\vskip\dimexpr#5-0.3\baselineskip\relax\nobreak}
+\newcommand\sazbapod[5]{\par\nobreak\vskip\dimexpr#5+0.3\baselineskip-\prevdepth\relax\nobreak\sazbacara{#1}{#2}{#3}{#4}\prevdepth=0pt\relax}
+\renewcommand\@makefntext[1]{\sazbazva=-"7FFFFFFF\relax\normalcolor\hyphenpenalty50 \exhyphenpenalty50 \noindent\@makefnmark\,#1}
+\newcommand\sazbaobsah[1]{\sazbaznak{1}{#1}{\parskip=0pt\relax\hypersetup{linkcolor=black}%
+  \let\@mkboth\@gobbletwo\tableofcontents}}
+\def\numberline#1{\setbox\@tempboxa\hbox{#1\enspace}\ifdim\wd\@tempboxa>\@tempdima\unhbox\@tempboxa
+  \else\hb@xt@\@tempdima{#1\hfil}\fi}
+% nadpis nebo popisek zůstane u dlouhé tabulky
+\patchcmd\LT@start{\penalty\z@}{\penalty\sazbaLTpen}{}{}
+\newcount\sazbaLTpen
+\makeatother
+\setlength\LTpre{2mm}\setlength\LTpost{3mm}
+\newcommand\tabnadpis[5]{{\centering\bfseries\phantomsection#4%
+  \addcontentsline{toc}{#1}{\if\relax\detokenize{#2}\relax\else\protect\numberline{#2}\fi#3}%
+  \if\relax\detokenize{#2}\relax\else#2\enspace\fi#5\par}}
+
+\makeatletter
+% cíl křížového odkazu
+\newcommand\sazbakotva[1]{\raisebox{2ex}[0pt][0pt]{\hypertarget{#1}{}}}
+% nadpis: [kotvy]{úroveň}{číslo}{název}
+\newcommand\sazbanadpis[4][]{%
+  \if\relax\detokenize{#3}\relax
+    \csname#2\endcsname*{\phantomsection\addcontentsline{toc}{#2}{#4}#1\ifvmode\nobreak\fi#4}%
+    \ifcsname sazbaur@#2\endcsname\sazbaznak{\csname sazbaur@#2\endcsname}{#4}\fi
+  \else
+    \expandafter\renewcommand\csname the#2\endcsname{#3}\csname#2\endcsname[{#4}]{#1#4}%
+    \ifcsname sazbaur@#2\endcsname\sazbaznak{\csname sazbaur@#2\endcsname}{\sazbacn{#3}{#4}}\fi
+  \fi}
+\@namedef{sazbaur@section}{1}\@namedef{sazbaur@subsection}{2}
+% mezi obrázky těsně za sebou se smí zalomit řádek
+\newcommand\sazbamezio{\hskip0pt plus 1fil\penalty0 \hskip0pt plus -1fil\relax}
+% ---------- obtékání: \sazbaobtek{l nebo r}{mezera k textu}{obrázek nebo rámeček}
+% Objekt se položí na začátek odstavce s nulovou výškou a další řádky se zkrátí, dokud nejsou pod ním.
+% Když se na stranu nevejde, čeká a zkusí se to u dalších odstavců.
+\newbox\sazbaobbox\newdimen\sazbaobzac\newdimen\sazbaobkon\newdimen\sazbaobsir\newcount\sazbaobstr\newcount\sazbaobn
+\def\sazbaobstav{0}% 0 nic, 1 text právě obtéká, 2 objekt čeká na místo
+\def\sazbaobpar{1}% v krabicích (buňky, poznámky, rámečky) se neobtéká
+\apptocmd\@arrayparboxrestore{\def\sazbaobpar{0}}{}{}
+\newcommand\sazbaobtek[3]{\par\sazbaobtekzkus
+  \setbox\sazbabox\vtop{\kern\z@\hbox{\color@begingroup#3\color@endgroup}}%
+  % když už nějaký objekt čeká nebo byl právě položen, zařadí se nový do fronty za něj
+  \ifnum\sazbaobstav=2 \directlua{sazba.do_fronty("#1","#2")}\else
+  \ifnum\sazbaobnovy=1 \directlua{sazba.do_fronty("#1","#2")}\else
+    \sazbaobtekpod\gdef\sazbaobkde{#1}\gdef\sazbaobmez{#2}\global\setbox\sazbaobbox\box\sazbabox\gdef\sazbaobstav{2}%
+    \ifnum\col@number>\@ne\sazbaobtekkon\else\sazbaobtekzkus\fi\fi\fi}
+\gdef\sazbaobnovy{0}
+\newcommand\sazbaobdalsi[2]{\gdef\sazbaobkde{#1}\gdef\sazbaobmez{#2}\global\setbox\sazbaobbox\box\sazbabox\gdef\sazbaobstav{2}}
+\newcommand\sazbaobvyska{\dimexpr\ht\sazbaobbox+\dp\sazbaobbox\relax}
+\newcommand\sazbaobtekzkus{\par\gdef\sazbaobnovy{0}%
+  \ifnum\sazbaobstav=1 \ifnum\sazbaobstr=\sazbastr\ifdim\pagetotal<\sazbaobkon\else\gdef\sazbaobstav{0}\fi\else\gdef\sazbaobstav{0}\fi\fi
+  \ifnum\sazbaobstav=0 \directlua{sazba.z_fronty()}\fi
+  \ifnum\sazbaobstav=2 \begingroup
+  \dimen@\z@\ifdim\pagetotal>\z@ \dimen@\dimexpr\pagetotal+\baselineskip+\parskip+\sazbaobvyska-\pagegoal\relax\fi
+  \ifdim\dimen@>\z@\else\sazbaobpoloz\fi\endgroup\fi}
+\newcommand\sazbaobpoloz{\gdef\sazbaobnovy{1}%
+  \gdef\sazbaobstav{1}\global\sazbaobsir\dimexpr\wd\sazbaobbox+\sazbaobmez\relax
+  \dimen@ii\prevdepth\dimen@\z@
+  \ifdim\pagetotal>\z@
+    \ifdim\dimen@ii>-\@m\p@ \dimen@\dimexpr\parskip+\baselineskip-\dimen@ii-.72\dimexpr\f@size pt\relax\relax\fi
+  \else\hrule height\z@\nobreak\kern-\topskip\nobreak\vskip-\parskip\nobreak\dimen@.05\baselineskip\dimen@ii-\@m\p@\fi
+  \ifdim\dimen@<\z@\dimen@\z@\fi
+  \global\sazbaobstr\sazbastr
+  \global\sazbaobzac\pagetotal\global\sazbaobkon\dimexpr\pagetotal+\dimen@+\sazbaobvyska+2mm\relax
+  \nointerlineskip
+  \setbox\z@\hbox to\hsize{\if r\sazbaobkde\hfil\fi\lower\dimen@\box\sazbaobbox\if l\sazbaobkde\hfil\fi}%
+  \ht\z@\z@\dp\z@\z@\box\z@\nobreak\prevdepth\dimen@ii}
+% zkrácení řádků na začátku každého odstavce, i v seznamu a v nadpisu
+\newcommand\sazbaobrad{\ifnum\sazbaobpar=1 \ifnum\sazbaobstav=1 
+  \ifnum\sazbaobstr=\sazbastr
+    \dimen@\dimexpr\sazbaobkon-\pagetotal-\baselineskip+.95\dimexpr\f@size pt\relax\relax
+    \ifdim\pagetotal<\sazbaobzac\dimen@\z@\fi
+  \else\dimen@\z@\fi
+  \ifdim\dimen@>\z@
+    \sazbaobn\numexpr(\dimen@+\baselineskip/2-1)/\baselineskip\relax
+    \ifnum\sazbaobn<\@ne\sazbaobn\@ne\fi
+    \edef\@tempa{\the\dimexpr\@totalleftmargin\if l\sazbaobkde+\sazbaobsir\fi\relax\space\the\dimexpr\linewidth-\sazbaobsir\relax\space}%
+    \def\@tempb{}\count@\sazbaobn
+    \loop\ifnum\count@>\z@\edef\@tempb{\@tempb\@tempa}\advance\count@\m@ne\repeat
+    \parshape\numexpr\sazbaobn+1\relax\@tempb\@totalleftmargin\linewidth
+    \gdef\sazbaobzpet{1}%
+  \else\gdef\sazbaobstav{0}\sazbaobvrat\fi
+  \else\sazbaobvrat\fi\fi}
+\gdef\sazbaobzpet{0}
+\newcommand\sazbaobvrat{\ifnum\sazbaobzpet=1 \gdef\sazbaobzpet{0}%
+  \ifnum\@listdepth>\z@\parshape\@ne\@totalleftmargin\linewidth\else\parshape\z@\fi\fi}
+\ifdefined\AddToHook\AddToHook{para/begin}{\sazbaobrad}\else\def\sazbaobtek#1#2#3{\par{\if l#1\raggedright\else\raggedleft\fi\noindent#3\par}}\fi
+% dál se neobtéká: čekající objekt vysadit samostatně, pod položeným vynechat zbytek místa
+\newcommand\sazbaobsamo{\gdef\sazbaobstav{0}%
+  \begin{figure}[!htb]\if l\sazbaobkde\raggedright\else\raggedleft\fi\noindent\box\sazbaobbox\end{figure}}
+\newcommand\sazbaobtekkon{\par
+  \ifnum\sazbaobstav=2 \sazbaobsamo\fi
+  \sazbaobtekpod
+  \directlua{sazba.z_fronty()}\ifnum\sazbaobstav=2 \expandafter\sazbaobtekkon\fi}
+\newcommand\sazbaobtekpod{%
+  \ifnum\sazbaobstav=1 \gdef\sazbaobstav{0}%
+    \ifnum\sazbaobstr=\sazbastr\ifdim\pagetotal<\sazbaobzac\else\ifdim\sazbaobkon>\pagetotal
+      \nobreak\vskip\dimexpr\sazbaobkon-\pagetotal\relax\fi\fi\fi\fi}
+% prázdné řádky a mezery ve výpisu kódu
+\newcommand\sazbaprazdny[1][1]{\vspace{#1\baselineskip}}
+\newcommand\sazbamezery[1]{\ifnum#1>0 \ \expandafter\sazbamezery\expandafter{\the\numexpr#1-1\expandafter}\fi}
+% ---------- styly odstavců
+\newcommand\sazbaklic[1]{\define@key{sazba}{#1}{\def\@tempa{##1}\def\@tempb{-}%
+  \ifx\@tempa\@tempb\let\@tempa\@empty\fi\expandafter\let\csname sazbak@#1\endcsname\@tempa}}
+\def\sazbaklice{velikost,pismo,tucne,kurziva,barva,deleni,jazyk,zarovnani,predsazeni,prvni,zleva,zprava,kokraji,mezi}
+\@for\sazbal:=\sazbaklice\do{\expandafter\sazbaklic\expandafter{\sazbal}}
+% prostředí uvnitř jiného začíná vždy bez nastavených vlastností
+\newcommand\sazbavynuluj{\@for\sazbal:=\sazbaklice\do{\expandafter\let\csname sazbak@\sazbal\endcsname\@empty}}
+\def\sazbavel#1/#2\@nil{\fontsize{#1}{#2}\selectfont}
+\newcommand\sazbaano[2]{\def\@tempa{ano}\expandafter\ifx\csname sazbak@#1\endcsname\@tempa#2\fi}
+\newcommand\sazbaje[2]{\expandafter\ifx\csname sazbak@#1\endcsname\@empty\else#2\fi}
+\@namedef{sazbazar@stred}{\centering}\@namedef{sazbazar@vlevo}{\RaggedRight}\@namedef{sazbazar@vpravo}{\RaggedLeft}
+\newcommand\sazbapouzij{%
+  \sazbaje{velikost}{\expandafter\sazbavel\sazbak@velikost\@nil}%
+  \sazbaje{pismo}{\sazbak@pismo}%
+  \sazbaano{tucne}{\bfseries}\sazbaano{kurziva}{\itshape}%
+  \sazbaje{barva}{\edef\@tempa{\noexpand\color[HTML]{\sazbak@barva}}\@tempa}%
+  \def\@tempa{ne}\ifx\sazbak@deleni\@tempa\hyphenpenalty=10000 \exhyphenpenalty=10000 \fi
+  \sazbaje{jazyk}{\sazbahyf{\sazbak@jazyk}}%
+  \sazbaje{zarovnani}{\csname sazbazar@\sazbak@zarovnani\endcsname}%
+  \def\@tempa{ne}\ifx\sazbak@deleni\@tempa\def\@tempa{vlevo}\ifx\sazbak@zarovnani\@tempa\rightskip=0pt plus 1fil\fi\fi
+  \sazbaje{predsazeni}{\hangindent=\sazbak@predsazeni\relax\hangafter=1 \parindent=0pt }%
+  \sazbaje{prvni}{\parindent=\sazbak@prvni\relax}%
+  \sazbaje{zleva}{\advance\leftskip by \sazbak@zleva\relax}%
+  \sazbaje{zprava}{\advance\rightskip by \sazbak@zprava\relax}%
+  \sazbaje{kokraji}{\rightskip=\sazbak@kokraji\space plus 3em\parfillskip=-8mm\relax}%
+  \sazbaje{mezi}{\edef\sazbamezi{\advance\parskip by \sazbak@mezi\relax\let\noexpand\sazbamezi\relax}\def\par{\ifvmode\@@par\else\@@par\sazbamezi\fi}}}
+% \sazbastyl{Prostredi}{vlastnosti}
+\newcommand\sazbastyl[2]{\@namedef{sazbas@#1}{#2}%
+  \expandafter\def\csname#1\endcsname{\@ifnextchar[{\sazbazacstyl{#1}}{\sazbazacstyl{#1}[]}}%
+  \expandafter\def\csname end#1\endcsname{\par}}
+\def\sazbazacstyl#1[#2]{\sazbavynuluj\expandafter\let\expandafter\@tempc\csname sazbas@#1\endcsname
+  \edef\@tempc{\noexpand\setkeys{sazba}{\unexpanded\expandafter{\@tempc}}}\@tempc\setkeys{sazba}{#2}\sazbapouzij\ignorespaces}
+\makeatother
