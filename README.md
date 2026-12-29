@@ -64,7 +64,7 @@ Please open an [issue](../../issues). Attach the report from WriSet (**Copy repo
 The extension is a ZIP archive of the folder `src`:
 
 ```bash
-./build.sh
+sh build.sh
 ```
 
 Comments and messages in the source code are in Czech; the English messages are in [`src/python/wriset-en.json`](src/python/wriset-en.json).
