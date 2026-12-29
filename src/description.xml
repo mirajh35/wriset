@@ -3,7 +3,7 @@
  <identifier value="cz.sazba.latex"/>
  <version value="4.0"/>
  <display-name><name lang="en">WriSet – LaTeX typesetting from Writer</name><name lang="cs">WriSet – sazba LaTeXem z Writeru</name><name lang="sk">WriSet – sazba LaTeXem z Writeru</name></display-name>
- <publisher><name xlink:href="https://github.com/mirajh" lang="en">mirajh</name></publisher>
+ <publisher><name xlink:href="https://github.com/mirajh35/wriset" lang="en">mirajh</name></publisher>
  <platform value="all"/>
  <icon><default xlink:href="icons/wriset_64.png"/></icon>
  <dependencies><l:LibreOffice-minimal-version value="7.0" l:name="LibreOffice 7.0"/></dependencies>
