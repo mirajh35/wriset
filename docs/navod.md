@@ -1,4 +1,4 @@
-# WriSet 4.0
+# WriSet 4.0.1
 
 *English: [guide.md](guide.md)*
 
@@ -20,7 +20,7 @@ V nabídce **Nástroje → Přídavky** je pět příkazů:
 | Příkaz | Co dělá |
 |---|---|
 | WriSet: vysázet do PDF | totéž co tlačítko |
-| WriSet: nastavení | otevře soubor s nastavením |
+| WriSet: nastavení | otevře okno s nastavením |
 | WriSet: zkontrolovat instalaci | vypíše chybějící balíčky a příkaz k doinstalování |
 | WriSet: vložit kód LaTeX | vloží vzorec do textu (také tlačítko **LaTeX**); označenému textu dá styl LaTeX |
 | WriSet: odstavec je kód LaTeX | dá odstavci styl LaTeX, pro samostatné rovnice |
@@ -369,7 +369,7 @@ Okno jde zvětšit a velikost si pamatuje. Tlačítko **Kopírovat výpis** ho v
 
 ## Nastavení
 
-Soubor `~/.config/wriset/wriset.ini` vznikne při prvním převodu. Změny platí od dalšího převodu.
+Nastavení otevřete přes **Nástroje → Přídavky → WriSet: nastavení**. V okně vyberte hodnoty a klikněte na **Uložit**. Písmo, velikost, řádkování a barvu můžete i napsat. Tlačítko **Výchozí hodnoty** vrátí původní nastavení. Změny platí od dalšího převodu. Uložené jsou v souboru `~/.config/wriset/wriset.ini`, který můžete upravit i v textovém editoru. V něm mají volby tyto názvy:
 
 | Volba | Výchozí | Možnosti |
 |---|---|---|
@@ -558,8 +558,9 @@ Copyright © 2026 mirajh. WriSet je svobodný software pod licencí [GNU General
 
 ## Historie verzí
 
+- **4.0.1** nastavení se vybírá v přehledném okně; dřív se otevíralo v textovém editoru systému, což někde nefungovalo
 - **4.0** doplněk je česky a anglicky podle jazyka LibreOffice; nastavení přijímá i anglické názvy voleb; nezlomitelné mezery po předložkách a v datech jen v českém a slovenském textu; dělení slov u dokumentů ve francouzštině, španělštině, italštině a dalších jazycích; styl s balíky se může jmenovat i LaTeX preamble
-- **3.11** nový název WriSet, převod se nemění; nastavení a velikost okna se z WriTeXu převezmou; návod i v angličtině
+- **3.11** nový název WriSet (dříve WriTeX), převod se nemění; nastavení a velikost okna se z WriTeXu převezmou; návod i v angličtině
 - **3.10** šablony ve stylu tříd LaTeXu article a book; číslo kapitoly na vlastním řádku („Kapitola 1“ nad názvem); verzálky a skloněné písmo Latin Modern v záhlaví; mezera nad nadpisem Obsah platí i nahoře na straně; odstavec odsazený zleva neztratí odsazení prvního řádku; odstavec svázaný s následujícím zůstane i u seznamu
 - **3.9.1** automatická barva písma na středně tmavém pozadí je stejná jako v LibreOffice 25.2 a novějším; s MiKTeXem radí WriSet příkazy pro MiKTeX; poškozený obrázek SVG se ohlásí i s Inkscapem
 - **3.9** okno s výsledkem jde zvětšit a posouvat, pamatuje si velikost a výpis jde zkopírovat; hlášení jsou seřazená podle závažnosti a vypíše se až 40 míst místo 5
@@ -590,6 +591,6 @@ Copyright © 2026 mirajh. WriSet je svobodný software pod licencí [GNU General
 - **1.5** ohraničení odstavců, název kapitoly v záhlaví na TeX Live 2026
 - **1.4** odstavce podle stylů, předformátovaný text, oprava mizejících mezer v barevném textu
 - **1.3** nadpisy a odsazení seznamů podle stylů
-- **1.2** kontrola instalace
+- **1.2** název WriTeX, kontrola instalace
 - **1.1** opravy sloučených buněk a nadpisů 4. úrovně
 - **1.0** první verze pod názvem Sazba LaTeXem

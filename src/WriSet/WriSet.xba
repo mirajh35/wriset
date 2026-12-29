@@ -11,6 +11,7 @@ Global oWxVypis As Object      &apos; okno s vysledkem, dokud je otevrene
 Global nWxSirka As Long        &apos; posledni velikost okna s vysledkem
 Global nWxVyska As Long
 Global sWxText As String       &apos; jeho text pro schranku
+Global oWxNast As Object        &apos; formular s nastavenim, dokud je otevreny
 Global nWxBezi As Double       &apos; kdy zacal prevod, ktery jeste bezi; 0 = zadny
 
 Function Txt(sCesky As String, sAnglicky As String) As String
@@ -467,17 +468,241 @@ Hotovo:
 End Function
 
 Sub Nastaveni()
-  Dim sCesta As String, sStare As String
-  sCesta = Environ(&quot;XDG_CONFIG_HOME&quot;)
-  If sCesta = &quot;&quot; Then sCesta = Environ(&quot;HOME&quot;) &amp; &quot;/.config&quot;
-  If FileExists(sCesta &amp; &quot;/writex/writex.ini&quot;) Then sStare = Chr(10) &amp; Chr(10) &amp; Txt(&quot;Převezme se při tom vaše dosavadní nastavení z WriTeXu.&quot;, &quot;Your existing settings from WriTeX will be taken over.&quot;)
-  sCesta = sCesta &amp; &quot;/wriset/wriset.ini&quot;
-  If Not FileExists(sCesta) Then
-    MsgBox Txt(&quot;Soubor s nastavením se vytvoří při první sazbě. Pak ho najdete zde:&quot;, &quot;The settings file is created during the first conversion. You will then find it here:&quot;) &amp; Chr(10) &amp; sCesta &amp; sStare, 64, &quot;WriSet&quot;
+  REM Formular s nastavenim. Soubor wriset.ini cte a zapisuje prevodnik, tady jsou jen hodnoty.
+  Dim oM As Object, oD As Object, sText As String, sNove As String, sChyby As String, sDok As String, nVysl As Long, nY As Long
+  Dim aVel As Variant, aRad As Variant, aBar As Variant, aPis As Variant
+  sText = NastaveniPrikaz(&quot;cti&quot;, &quot;&quot;)
+  If Left(sText, 5) = &quot;CHYBA&quot; Then
+    If MsgBox(Mid(sText, 7) &amp; Chr(10) &amp; Chr(10) &amp; Txt(&quot;Obnovit výchozí nastavení? Dosavadní soubor zůstane jako wriset.zaloha.&quot;, &quot;Restore the default settings? The present file will be kept as wriset.zaloha.&quot;), 4 + 48, &quot;WriSet&quot;) &lt;&gt; 6 Then Exit Sub
+    sText = NastaveniPrikaz(&quot;obnov&quot;, &quot;&quot;)
+  End If
+  If Left(sText, 2) &lt;&gt; &quot;OK&quot; Then
+    MsgBox Txt(&quot;Nastavení se nepodařilo načíst. Spusťte kontrolu instalace.&quot;, &quot;The settings could not be read. Run the installation check.&quot;) &amp; Chr(10) &amp; Mid(sText, 7), 48, &quot;WriSet&quot;
     Exit Sub
   End If
-  Otevri(ConvertToURL(sCesta))
+  sDok = Txt(&quot;Podle dokumentu&quot;, &quot;As in the document&quot;)
+  aPis = Pisma(sDok)
+  aVel = Array(sDok, &quot;9&quot;, &quot;10&quot;, Txt(&quot;10,5&quot;, &quot;10.5&quot;), &quot;11&quot;, &quot;12&quot;, &quot;13&quot;, &quot;14&quot;)
+  aRad = Array(Txt(&quot;1,0&quot;, &quot;1.0&quot;), Txt(&quot;1,05&quot;, &quot;1.05&quot;), Txt(&quot;1,1&quot;, &quot;1.1&quot;), Txt(&quot;1,15&quot;, &quot;1.15&quot;), Txt(&quot;1,2&quot;, &quot;1.2&quot;))
+  aBar = Array(Txt(&quot;Tmavě modrá&quot;, &quot;Dark blue&quot;) &amp; &quot; 1F3A93&quot;, Txt(&quot;Modrá&quot;, &quot;Blue&quot;) &amp; &quot; 0645AD&quot;, Txt(&quot;Zelená&quot;, &quot;Green&quot;) &amp; &quot; 1B6E3C&quot;, Txt(&quot;Červená&quot;, &quot;Red&quot;) &amp; &quot; B3261E&quot;, Txt(&quot;Bez obarvení&quot;, &quot;No colour&quot;))
+  oM = CreateUnoService(&quot;com.sun.star.awt.UnoControlDialogModel&quot;)
+  oM.Title = Txt(&quot;WriSet – nastavení&quot;, &quot;WriSet – settings&quot;)
+  oM.Width = 300
+  oM.Height = 306
+  oM.Moveable = True
+  oM.Closeable = True
+
+  nY = 6
+  Skupina(oM, nY, Txt(&quot;Písmo&quot;, &quot;Font&quot;))
+  Volba(oM, nY, &quot;ComboBox&quot;, &quot;pismo&quot;, Txt(&quot;Písmo textu&quot;, &quot;Text font&quot;), aPis)
+  Volba(oM, nY, &quot;ComboBox&quot;, &quot;pismo_nadpisu&quot;, Txt(&quot;Písmo nadpisů&quot;, &quot;Heading font&quot;), aPis)
+  Volba(oM, nY, &quot;ComboBox&quot;, &quot;pismo_tabulek&quot;, Txt(&quot;Písmo v tabulkách&quot;, &quot;Table font&quot;), aPis)
+  Volba(oM, nY, &quot;ComboBox&quot;, &quot;velikost&quot;, Txt(&quot;Velikost textu v bodech&quot;, &quot;Text size in points&quot;), aVel)
+  Skupina(oM, nY, Txt(&quot;Odstavce&quot;, &quot;Paragraphs&quot;))
+  Volba(oM, nY, &quot;ComboBox&quot;, &quot;radkovani&quot;, Txt(&quot;Řádkování (výchozí 1,05)&quot;, &quot;Line spacing (default 1.05)&quot;), aRad)
+  Volba(oM, nY, &quot;ListBox&quot;, &quot;odstavce&quot;, Txt(&quot;Oddělení odstavců&quot;, &quot;Separating paragraphs&quot;), Array(sDok, Txt(&quot;Odsazený první řádek&quot;, &quot;Indented first line&quot;), Txt(&quot;Mezera mezi odstavci&quot;, &quot;Gap between paragraphs&quot;)))
+  Volba(oM, nY, &quot;ListBox&quot;, &quot;deleni_slov&quot;, Txt(&quot;Dělení slov&quot;, &quot;Hyphenation&quot;), Array(Txt(&quot;V běžném textu vždy&quot;, &quot;Always in ordinary text&quot;), Txt(&quot;Jen kde ho zapíná styl&quot;, &quot;Only where the style sets it&quot;)))
+  Volba(oM, nY, &quot;CheckBox&quot;, &quot;nezlomitelne_mezery&quot;, Txt(&quot;Doplnit nezlomitelné mezery (5 kg, k nám)&quot;, &quot;Add non-breaking spaces (5 kg)&quot;), Array())
+  Skupina(oM, nY, Txt(&quot;Obrázky&quot;, &quot;Images&quot;))
+  Volba(oM, nY, &quot;ListBox&quot;, &quot;presouvat_obrazky&quot;, Txt(&quot;Obrázek, který se nevejde na stranu&quot;, &quot;An image that does not fit on the page&quot;), Array(Txt(&quot;Přesunout na další&quot;, &quot;Move to the next one&quot;), Txt(&quot;Přesunout, jen když má popisek&quot;, &quot;Move only with a caption&quot;), Txt(&quot;Nechat na místě&quot;, &quot;Keep in place&quot;)))
+  Volba(oM, nY, &quot;CheckBox&quot;, &quot;obtekani&quot;, Txt(&quot;Text obtéká obrázky a rámečky jako ve Writeru&quot;, &quot;Text wraps around images and frames as in Writer&quot;), Array())
+  Skupina(oM, nY, Txt(&quot;Výsledek&quot;, &quot;Result&quot;))
+  Volba(oM, nY, &quot;ComboBox&quot;, &quot;barva_odkazu&quot;, Txt(&quot;Barva odkazů (název nebo kód HTML)&quot;, &quot;Link colour (name or HTML code)&quot;), aBar)
+  Volba(oM, nY, &quot;CheckBox&quot;, &quot;ulozit_tex&quot;, Txt(&quot;Vedle PDF uložit i zdrojový kód LaTeXu&quot;, &quot;Save the LaTeX source code next to the PDF&quot;), Array())
+
+  Prvek(oM, &quot;Button&quot;, &quot;Vychozi&quot;, 8, 284, 84, 16)
+  oM.Vychozi.Label = Txt(&quot;Výchozí hodnoty&quot;, &quot;Default values&quot;)
+  Prvek(oM, &quot;Button&quot;, &quot;Ulozit&quot;, 160, 284, 64, 16)
+  oM.Ulozit.Label = Txt(&quot;Uložit&quot;, &quot;Save&quot;)
+  oM.Ulozit.PushButtonType = 1
+  oM.Ulozit.DefaultButton = True
+  Prvek(oM, &quot;Button&quot;, &quot;Zrusit&quot;, 228, 284, 64, 16)
+  oM.Zrusit.Label = Txt(&quot;Zrušit&quot;, &quot;Cancel&quot;)
+  oM.Zrusit.PushButtonType = 2
+  oWxNast = oM
+  VyplnNastaveni(sText)
+
+  oD = CreateUnoService(&quot;com.sun.star.awt.UnoControlDialog&quot;)
+  oD.setModel(oM)
+  oD.getControl(&quot;Vychozi&quot;).addActionListener(CreateUnoListener(&quot;WxVychozi_&quot;, &quot;com.sun.star.awt.XActionListener&quot;))
+  oD.createPeer(CreateUnoService(&quot;com.sun.star.awt.Toolkit&quot;), StarDesktop.getCurrentFrame().getContainerWindow())
+  Do
+    nVysl = oD.execute()
+    If nVysl &lt;&gt; 1 Then Exit Do
+    sNove = &quot;pismo=&quot; &amp; Pismo(&quot;pismo&quot;) &amp; Chr(10) &amp; &quot;pismo_nadpisu=&quot; &amp; Pismo(&quot;pismo_nadpisu&quot;) &amp; Chr(10) &amp; &quot;pismo_tabulek=&quot; &amp; Pismo(&quot;pismo_tabulek&quot;) &amp; Chr(10) &amp; _
+      &quot;velikost=&quot; &amp; Pismo(&quot;velikost&quot;) &amp; Chr(10) &amp; &quot;radkovani=&quot; &amp; oM.radkovani.Text &amp; Chr(10) &amp; _
+      &quot;odstavce=&quot; &amp; Vybrano(&quot;odstavce&quot;, &quot;dokument odsazeni mezera&quot;) &amp; Chr(10) &amp; &quot;deleni_slov=&quot; &amp; Vybrano(&quot;deleni_slov&quot;, &quot;ano dokument&quot;) &amp; Chr(10) &amp; _
+      &quot;nezlomitelne_mezery=&quot; &amp; Zaskrtnuto(&quot;nezlomitelne_mezery&quot;) &amp; Chr(10) &amp; &quot;presouvat_obrazky=&quot; &amp; Vybrano(&quot;presouvat_obrazky&quot;, &quot;ano popisek ne&quot;) &amp; Chr(10) &amp; _
+      &quot;obtekani=&quot; &amp; Zaskrtnuto(&quot;obtekani&quot;) &amp; Chr(10) &amp; &quot;barva_odkazu=&quot; &amp; Barva(oM.barva_odkazu.Text) &amp; Chr(10) &amp; &quot;ulozit_tex=&quot; &amp; Zaskrtnuto(&quot;ulozit_tex&quot;)
+    sChyby = NastaveniPrikaz(&quot;uloz&quot;, sNove)
+    If Left(sChyby, 2) = &quot;OK&quot; Then Exit Do
+    MsgBox Txt(&quot;Nastavení není uložené, opravte prosím:&quot;, &quot;The settings were not saved, please correct:&quot;) &amp; Chr(10) &amp; Chr(10) &amp; Mid(sChyby, 7), 48, &quot;WriSet&quot;
+  Loop
+  oWxNast = Nothing
+  oD.dispose()
 End Sub
+
+Sub Skupina(oM As Object, nY As Long, sNazev As String)
+  Dim s As String
+  s = &quot;Skupina&quot; &amp; nY
+  Prvek(oM, &quot;FixedLine&quot;, s, 8, nY, 284, 10)
+  oM.getByName(s).Label = sNazev
+  nY = nY + 14
+End Sub
+
+Sub Volba(oM As Object, nY As Long, sDruh As String, sJmeno As String, sPopis As String, aCo As Variant)
+  Dim oP As Object
+  If sDruh = &quot;CheckBox&quot; Then
+    Prvek(oM, sDruh, sJmeno, 14, nY, 276, 12)
+    oM.getByName(sJmeno).Label = sPopis
+    nY = nY + 17
+    Exit Sub
+  End If
+  Prvek(oM, &quot;FixedText&quot;, &quot;Popis_&quot; &amp; sJmeno, 14, nY + 2, 138, 10)
+  oM.getByName(&quot;Popis_&quot; &amp; sJmeno).Label = sPopis
+  Prvek(oM, sDruh, sJmeno, 156, nY, 136, 13)
+  oP = oM.getByName(sJmeno)
+  oP.Dropdown = True
+  oP.LineCount = 14
+  oP.StringItemList = aCo
+  nY = nY + 17
+End Sub
+
+Function Pisma(sPrvni As String) As Variant
+  REM Nainstalovana pisma podle abecedy, kazde jednou
+  Dim aF As Variant, aJmena() As String, i As Long, n As Long, k As Long, nK As Long, s As String, sVse As String
+  ReDim aJmena(0)
+  aJmena(0) = sPrvni
+  Pisma = aJmena()
+  On Error GoTo Nic
+  aF = CreateUnoService(&quot;com.sun.star.awt.Toolkit&quot;).createScreenCompatibleDevice(1, 1).getFontDescriptors()
+  ReDim aJmena(UBound(aF) + 1)
+  aJmena(0) = sPrvni
+  n = 0
+  sVse = Chr(10)
+  For i = 0 To UBound(aF)
+    s = aF(i).Name
+    If s &lt;&gt; &quot;&quot; And InStr(sVse, Chr(10) &amp; s &amp; Chr(10)) = 0 Then
+      sVse = sVse &amp; s &amp; Chr(10)
+      n = n + 1
+      aJmena(n) = s
+    End If
+  Next i
+  ReDim Preserve aJmena(n)
+  REM Razeni podle abecedy (Shell), polozka 0 zustava prvni
+  nK = n \ 2
+  Do While nK &gt; 0
+    For i = nK + 1 To n
+      s = aJmena(i)
+      k = i
+      Do While k &gt; nK
+        If LCase(aJmena(k - nK)) &lt;= LCase(s) Then Exit Do
+        aJmena(k) = aJmena(k - nK)
+        k = k - nK
+      Loop
+      aJmena(k) = s
+    Next i
+    nK = nK \ 2
+  Loop
+  Pisma = aJmena()
+Nic:
+End Function
+
+Sub VyplnNastaveni(sText As String)
+  REM Hodnoty z prevodniku (volba=hodnota na radek) do formulare
+  Dim aR As Variant, i As Long, k As Long, s As String, v As String, sDok As String
+  sDok = Txt(&quot;Podle dokumentu&quot;, &quot;As in the document&quot;)
+  aR = Split(sText, Chr(10))
+  For i = 0 To UBound(aR)
+    k = InStr(aR(i), &quot;=&quot;)
+    If k &gt; 0 Then
+      s = Left(aR(i), k - 1)
+      v = Mid(aR(i), k + 1)
+      Select Case s
+        Case &quot;pismo&quot;, &quot;pismo_nadpisu&quot;, &quot;pismo_tabulek&quot;, &quot;velikost&quot;
+          If v = &quot;dokument&quot; Then v = sDok
+          oWxNast.getByName(s).Text = v
+        Case &quot;radkovani&quot;
+          oWxNast.radkovani.Text = v
+        Case &quot;odstavce&quot;
+          Vyber(s, &quot;dokument odsazeni mezera&quot;, v)
+        Case &quot;deleni_slov&quot;
+          Vyber(s, &quot;ano dokument&quot;, v)
+        Case &quot;presouvat_obrazky&quot;
+          Vyber(s, &quot;ano popisek ne&quot;, v)
+        Case &quot;barva_odkazu&quot;
+          VyplnBarvu(v)
+        Case &quot;nezlomitelne_mezery&quot;, &quot;obtekani&quot;, &quot;ulozit_tex&quot;
+          oWxNast.getByName(s).State = Abs(v = &quot;ano&quot;)
+      End Select
+    End If
+  Next i
+End Sub
+
+Sub VyplnBarvu(v As String)
+  Dim aB As Variant, i As Long
+  aB = oWxNast.barva_odkazu.StringItemList
+  If v = &quot;ne&quot; Then v = aB(UBound(aB))
+  For i = 0 To UBound(aB) - 1
+    If Right(aB(i), 6) = UCase(v) Then v = aB(i)
+  Next i
+  oWxNast.barva_odkazu.Text = v
+End Sub
+
+Sub Vyber(sJmeno As String, sMoznosti As String, v As String)
+  Dim aM As Variant, i As Integer
+  aM = Split(sMoznosti, &quot; &quot;)
+  For i = 0 To UBound(aM)
+    If aM(i) = v Then oWxNast.getByName(sJmeno).SelectedItems = Array(i)
+  Next i
+End Sub
+
+Function Vybrano(sJmeno As String, sMoznosti As String) As String
+  Dim aV As Variant
+  aV = oWxNast.getByName(sJmeno).SelectedItems
+  Vybrano = Split(sMoznosti, &quot; &quot;)(0)
+  If UBound(aV) &gt;= 0 Then Vybrano = Split(sMoznosti, &quot; &quot;)(aV(0))
+End Function
+
+Function Pismo(sJmeno As String) As String
+  Pismo = Trim(oWxNast.getByName(sJmeno).Text)
+  If Pismo = Txt(&quot;Podle dokumentu&quot;, &quot;As in the document&quot;) Or Pismo = &quot;&quot; Then Pismo = &quot;dokument&quot;
+End Function
+
+Function Zaskrtnuto(sJmeno As String) As String
+  Zaskrtnuto = &quot;ne&quot;
+  If oWxNast.getByName(sJmeno).State = 1 Then Zaskrtnuto = &quot;ano&quot;
+End Function
+
+Function Barva(s As String) As String
+  REM Nazev z nabidky ma kod na konci
+  Dim aB As Variant, i As Long
+  Barva = Trim(s)
+  aB = oWxNast.barva_odkazu.StringItemList
+  For i = 0 To UBound(aB) - 1
+    If aB(i) = Barva Then Barva = Right(aB(i), 6)
+  Next i
+  If Barva = aB(UBound(aB)) Or Barva = &quot;&quot; Then Barva = &quot;ne&quot;
+End Function
+
+Sub WxVychozi_actionPerformed(oUdalost)
+  VyplnNastaveni(NastaveniPrikaz(&quot;vychozi&quot;, &quot;&quot;))
+End Sub
+Sub WxVychozi_disposing(oUdalost)
+End Sub
+
+Function NastaveniPrikaz(sCo As String, sData As String) As String
+  REM cti, uloz, obnov, vychozi: predava se v docasnem souboru; vysledek zacina OK nebo CHYBA
+  Dim oKde As Object, sSkript As String, sSoubor As String
+  Randomize
+  sSoubor = &quot;/tmp/wriset-nastaveni-&quot; &amp; Format(Now(), &quot;YYYYMMDDHHMMSS&quot;) &amp; &quot;-&quot; &amp; CStr(Int(Rnd() * 100000))
+  Zapis(sSoubor, sData)
+  oKde = GetDefaultContext().getValueByName(&quot;/singletons/com.sun.star.deployment.PackageInformationProvider&quot;)
+  sSkript = ConvertFromURL(oKde.getPackageLocation(cID) &amp; &quot;/python/wriset.py&quot;)
+  Shell(&quot;/usr/bin/env&quot;, 0, &quot;-u PYTHONHOME -u PYTHONPATH -u LD_LIBRARY_PATH python3 &quot;&quot;&quot; &amp; sSkript &amp; &quot;&quot;&quot; --jazyk &quot; &amp; Txt(&quot;cs&quot;, &quot;en&quot;) &amp; &quot; --okno-nastaveni &quot; &amp; sCo &amp; &quot; &quot; &amp; sSoubor, True)
+  NastaveniPrikaz = Precti(sSoubor)
+  Kill sSoubor
+End Function
 
 Sub Kontrola()
   Dim oKde As Object, sSkript As String, sVys As String, sText As String

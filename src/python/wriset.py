@@ -15,7 +15,7 @@ from collections import Counter, OrderedDict
 from pathlib import Path
 from urllib.parse import quote, unquote
 
-VERZE = '4.0'
+VERZE = '4.0.1'
 
 INI = """; Nastavení převodníku WriSet. Řádky začínající středníkem jsou poznámky.
 [wriset]
@@ -4419,6 +4419,90 @@ def z_writeru(slozka):
         zapis('vysledek.txt', _t('CHYBA\nNeočekávaná chyba nástroje: %r\n%s') % (e, traceback.format_exc()[-700:]))
 
 
+def soubor_nastaveni():
+    return Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config') / 'wriset' / 'wriset.ini'
+
+
+def uloz_nastaveni(nove):
+    """Změněné volby zapíše do souboru, poznámky a jazyk názvů zůstanou. Při chybě se soubor nezmění, vrátí se její popis."""
+    p = soubor_nastaveni()
+    puvodni = p.read_bytes()
+    n = nacti_nastaveni()
+    ted = hodnoty_nastaveni(n)
+    vadne = {VOLBY.get(x.split(' = ')[0], x.split(' = ')[0]) for x in n['chyby']}
+    try:
+        t = puvodni.decode('utf-8-sig')
+    except UnicodeDecodeError:
+        t = puvodni.decode('cp1250', 'replace')
+    anglicky = {c: a for a, c in VOLBY.items()}
+    hodnota = {c: a for a, c in HODNOTY.items()}
+    hodnota.update(ano='yes', ne='no')
+    for k, v in nove.items():
+        if k in ('velikost', 'radkovani'):
+            v = v.replace(',', '.')
+        if k not in ted or v == ted[k] and k not in vadne:
+            continue
+        cizi = lambda jm: hodnota.get(v, v) if jm in VOLBY else v
+        t, pocet = re.subn(r'(?m)^([ \t]*)(%s|%s)([ \t]*[=:][ \t]*).*$' % (k, anglicky[k]), lambda m: m[1] + m[2] + m[3] + cizi(m[2]), t)
+        if not pocet:
+            jm = anglicky[k] if re.search(r'(?m)^\s*(?:%s)\s*[=:]' % '|'.join(VOLBY), t) else k
+            t = t.rstrip('\n') + '\n%s = %s\n' % (jm, cizi(jm))
+    zkus = p.with_name('wriset.novy')
+    zkus.write_text(t, 'utf8')
+    try:
+        chyby = []
+        for x in nacti_nastaveni(str(zkus))['chyby']:      # neznámá volba navíc uložení nebrání
+            k = VOLBY.get(x.split(' = ')[0], x.split(' = ')[0])
+            if k in nove:
+                chyby.append({'velikost': _t('Velikost textu: „%s“ (zadejte číslo od 4 do 72)'), 'radkovani': _t('Řádkování: „%s“ (zadejte číslo od 0,5 do 4)'),
+                              'barva_odkazu': _t('Barva odkazů: „%s“ (zadejte šest znaků, například 1F3A93)')}.get(k, k + ': %s') % nove[k])
+        if not chyby:
+            zkus.replace(p)
+        return chyby
+    except Chyba as e:
+        return [str(e)]
+    finally:
+        if zkus.exists():
+            zkus.unlink()
+
+
+def hodnoty_nastaveni(n):
+    """Volby v jednotném zápisu pro formulář: ano/ne, dokument, …"""
+    r = OrderedDict()
+    for k in VOLBY.values():
+        v = {True: 'ano', False: 'ne'}.get(n[k], n[k]) if isinstance(n[k], bool) else n[k]
+        m = v.lower()
+        r[k] = 'ano' if m in ('ano', 'yes', 'true', '1') and k not in ('radkovani', 'velikost') else 'ne' if m in ('ne', 'no', 'false', '0') and k != 'radkovani' else \
+            'popisek' if m.startswith('popis') and k == 'presouvat_obrazky' else m if m in HODNOTY.values() else v
+    return r
+
+
+def okno_nastaveni(co, soubor):
+    """Spojení s formulářem ve Writeru: cti, uloz, obnov, vychozi. Data i výsledek jsou v souboru."""
+    f, p = Path(soubor), soubor_nastaveni()
+    try:
+        if co == 'uloz':
+            chyby = uloz_nastaveni(dict(r.split('=', 1) for r in f.read_text('utf8').splitlines() if '=' in r))
+            f.write_text('CHYBA\n' + '\n'.join(chyby) if chyby else 'OK\n', 'utf8')
+            return
+        if co == 'obnov' and p.exists():
+            p.replace(p.with_name('wriset.zaloha'))
+        if co == 'vychozi':
+            c = configparser.ConfigParser(interpolation=None)
+            c.read_string(INI)
+            n = dict(c['wriset'])
+        else:
+            n = nacti_nastaveni()
+        h = hodnoty_nastaveni(n)
+        if Jazyk.kod == 'cs':
+            h.update((k, h[k].replace('.', ',')) for k in ('velikost', 'radkovani'))
+        f.write_text('OK\n' + '\n'.join('%s=%s' % x for x in h.items()), 'utf8')
+    except Chyba as e:
+        f.write_text('CHYBA\n%s' % e, 'utf8')
+    except OSError as e:
+        f.write_text('CHYBA\n%s' % e, 'utf8')
+
+
 def main():
     volba = [y for x, y in zip(sys.argv, sys.argv[1:]) if x in ('--jazyk', '--lang')] + [x.split('=', 1)[1] for x in sys.argv if x.startswith(('--jazyk=', '--lang='))]
     Jazyk.nastav(volba[-1] if volba else None)
@@ -4429,6 +4513,7 @@ def main():
     a.add_argument('--nastaveni', '--settings', dest='nastaveni', metavar='FILE.ini', help=_t('jiný soubor nastavení'))
     a.add_argument('--otevrit', '--open', dest='otevrit', action='store_true', help=_t('po dokončení PDF otevřít'))
     a.add_argument('--z-writeru', help=argparse.SUPPRESS)
+    a.add_argument('--okno-nastaveni', nargs=2, help=argparse.SUPPRESS)
     a.add_argument('--jazyk', '--lang', dest='jazyk', metavar='cs|en', help=_t('jazyk hlášení: cs nebo en (jinak podle systému)'))
     a.add_argument('--kontrola', '--check', dest='kontrola', nargs='?', const='-', metavar='FILE', help=_t('zkontrolovat, zda je nainstalováno vše potřebné'))
     n = a.parse_args()
@@ -4439,6 +4524,8 @@ def main():
         else:
             Path(n.kontrola).write_text(('OK\n' if ok else 'CHYBA\n') + t, 'utf8')
         return None if ok else sys.exit(1)
+    if n.okno_nastaveni:
+        return okno_nastaveni(*n.okno_nastaveni)
     if n.z_writeru:
         return z_writeru(n.z_writeru)
     if not n.odt:

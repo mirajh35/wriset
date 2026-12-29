@@ -172,7 +172,10 @@
   "zadejte dokument .odt": "give an .odt document",
   "OBJEKT": "OBJECT",
   "Styl": "Style",
-  "CHYBÍ OBRÁZEK": "MISSING IMAGE"
+  "CHYBÍ OBRÁZEK": "MISSING IMAGE",
+  "Velikost textu: „%s“ (zadejte číslo od 4 do 72)": "Text size: “%s” (enter a number from 4 to 72)",
+  "Řádkování: „%s“ (zadejte číslo od 0,5 do 4)": "Line spacing: “%s” (enter a number from 0.5 to 4)",
+  "Barva odkazů: „%s“ (zadejte šest znaků, například 1F3A93)": "Link colour: “%s” (enter six characters, for example 1F3A93)"
  },
  "komentare": {
   "% Ruční úpravy: vzhled se mění v oddílu STYLY ODSTAVCŮ, text za \\begin{document}.": "% Manual editing: change the look in the section PARAGRAPH STYLES, the text after \\begin{document}.",

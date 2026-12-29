@@ -1,4 +1,4 @@
-# WriSet 4.0
+# WriSet 4.0.1
 
 *Česky: [README.md](README.md)*
 
@@ -20,7 +20,7 @@ There are five commands in **Tools → Add-Ons**:
 | Command | What it does |
 |---|---|
 | WriSet: typeset to PDF | same as the button |
-| WriSet: settings | opens the settings file |
+| WriSet: settings | opens the settings window |
 | WriSet: check installation | lists missing packages and the command that installs them |
 | WriSet: insert LaTeX code | inserts a formula into the text (also the **LaTeX** button); selected text gets the LaTeX style |
 | WriSet: paragraph is LaTeX code | gives the paragraph the LaTeX style, for displayed equations |
@@ -369,7 +369,7 @@ The window can be enlarged and remembers its size. **Copy report** puts the text
 
 ## Settings
 
-The file `~/.config/wriset/wriset.ini` is created during the first conversion. Changes apply from the next conversion.
+Open the settings with **Tools → Add-Ons → WriSet: settings**. Choose the values in the window and click **Save**. You can also type the font, size, line spacing and colour. **Default values** restores the original settings. Changes apply from the next conversion. They are stored in the file `~/.config/wriset/wriset.ini`, which you can also edit in a text editor. The options have these names there:
 
 | Option | Default | Values |
 |---|---|---|
@@ -558,6 +558,7 @@ Copyright © 2026 mirajh. WriSet is free software under the [GNU General Public 
 
 ## Version history
 
+- **4.0.1** the settings are chosen in a clear window; they used to open in the text editor of the system, which did not work everywhere
 - **4.0** the extension is in English and Czech and follows the language of LibreOffice; English option names in the settings (the Czech ones still work); non-breaking spaces after prepositions and in dates only in Czech and Slovak text; hyphenation for documents in French, Spanish, Italian and other languages; the style name LaTeX preamble
 - **3.11** new name WriSet (formerly WriTeX), the conversion is unchanged; settings and window size are taken over from WriTeX; guide in English
 - **3.10** templates in the style of the LaTeX classes article and book; chapter number on its own line ("Kapitola 1" above the name); all caps and slanted Latin Modern in the header; the spacing above the Contents heading also applies at the top of a page; a paragraph indented from the left keeps its first-line indent; a paragraph kept with the next one also stays with a list
