@@ -13,12 +13,13 @@ Write and format in Writer as usual. WriSet typesets the document with LuaLaTeX 
 - **Better typography:** LaTeX line breaking, hyphenation, kerning and ligatures
 - **Your styles:** fonts, headings, colours, headers, page formats and numbering come from the styles in the document
 - **The whole document:** tables, images, drawings, charts, lists, footnotes, columns, text wrapping, cross-references, table of contents and index
-- **LaTeX when you want it:** formulas and any LaTeX code typed straight into the text
+- **Citations:** sources from a form or a `.bib` file, references formatted according to ISO 690
+- **LaTeX when you want it:** formulas and any LaTeX code typed straight into the text; code copied from Overleaf or elsewhere is pasted from the clipboard with one command
 - **A clear report:** WriSet checks every page and tells you what to look at and where to find it
 
 ## Installation
 
-WriSet runs on **Linux** with LibreOffice 7.0 or later, Python 3.8 or later, and TeX Live or MiKTeX.
+WriSet runs on **Linux** (LibreOffice 7.0 or later, Python 3.8 or later) and **Windows** (LibreOffice 7.1 or later). It needs TeX Live or MiKTeX.
 
 1. On Debian, Ubuntu or Mint, install what WriSet needs:
 
@@ -26,11 +27,20 @@ WriSet runs on **Linux** with LibreOffice 7.0 or later, Python 3.8 or later, and
    sudo apt install python3 texlive-luatex texlive-latex-recommended texlive-latex-extra texlive-plain-generic librsvg2-bin fonts-lmodern fonts-dejavu-core
    ```
 
+   On Windows, install LaTeX and Inkscape at the command prompt. Python comes with LibreOffice.
+
+   ```
+   winget install MiKTeX.MiKTeX
+   winget install Inkscape.Inkscape
+   ```
+
+   Inkscape is needed only for SVG images, drawings, charts and formulas from the Math editor. Without it the rest of the document is typeset and WriSet tells you what is missing. Inkscape from the Microsoft Store does not work with WriSet. See the [guide](docs/guide.md#windows) for the settings of MiKTeX.
+
 2. Download `WriSet.oxt` from the [latest release](../../releases/latest).
 3. In LibreOffice choose **Tools → Extensions… → Add**, select the file and restart LibreOffice.
 4. Run **Tools → Add-Ons → WriSet: check installation**.
 
-Then open a saved document and click the blue and violet **W**.
+Then open a saved document and click the page icon with **TeX** and **PDF**.
 
 ![Report after conversion](docs/images/report.png)
 
@@ -45,7 +55,7 @@ Then open a saved document and click the blue and violet **W**.
 
 ## Documentation
 
-The **[user guide](docs/guide.md)** covers formulas, settings, messages, limitations and the command line.
+The **[user guide](docs/guide.md)** covers formulas, citations, settings, messages, limitations and the command line.
 
 The interface is in English and Czech and follows the language of LibreOffice.
 

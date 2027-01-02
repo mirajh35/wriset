@@ -9,13 +9,247 @@ Nastavení: ~/.config/wriset/wriset.ini (vytvoří se při prvním spuštění)
 Jazyk:     hlášení jsou česky nebo anglicky (--jazyk); v kódu jsou česky, anglické znění je ve wriset-en.json
 Potřebuje: lualatex a rsvg-convert (nebo inkscape). Jinak jen standardní Python 3.8+.
 """
-import argparse, configparser, gzip, hashlib, json, math, os, re, shutil, signal, subprocess, sys, tempfile, time, unicodedata, zipfile, zlib
+import argparse, configparser, gzip, hashlib, io, json, math, os, re, shutil, signal, subprocess, sys, tempfile, time, unicodedata, zipfile, zlib
 import xml.etree.ElementTree as ET
+from xml.dom import minidom
+from xml.parsers.expat import ExpatError
 from collections import Counter, OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import quote, unquote
 
-VERZE = '4.0.1'
+sys.dont_write_bytecode = True                             # do složky doplňku se nic nezapisuje
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import wriset_citace
+
+VERZE = '4.1'
+WINDOWS = os.name == 'nt'
+
+
+def program(prikaz, **k):
+    """subprocess.run bez vstupu; ve Windows navíc bez okna konzole."""
+    k.setdefault('stdin', subprocess.DEVNULL)
+    if WINDOWS:
+        k.setdefault('creationflags', 0x08000000)          # CREATE_NO_WINDOW
+    return subprocess.run(prikaz, **k)
+
+
+def registr_windows(exe):
+    """Složky, které si instalátor programu zapsal do registru; program může být kdekoli.
+    Verzi z Microsoft Storu jen ohlásí v registr_windows.store: Windows ji jiným programům spustit nedovolí."""
+    try:
+        import winreg as w
+    except ImportError:
+        return []
+    jm, r = exe.rsplit('.', 1)[0], []
+
+    def hodnota(k, co=None):
+        try:
+            return str(w.QueryValueEx(k, co)[0]).strip().strip('"')
+        except OSError:
+            return ''
+
+    def klic(koren, cesta, pohled):
+        try:
+            return w.OpenKey(koren, cesta, 0, w.KEY_READ | pohled)
+        except OSError:
+            return None
+
+    def podklice(koren, cesta, pohled):
+        k, i = klic(koren, cesta, pohled), 0
+        while k:
+            try:
+                n = w.EnumKey(k, i)
+            except OSError:
+                return
+            i += 1
+            p = klic(k, n, pohled)
+            if p:
+                yield n, p
+    verze = 'SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\'
+    for koren in (w.HKEY_CURRENT_USER, w.HKEY_LOCAL_MACHINE):
+        for pohled in (w.KEY_WOW64_64KEY, w.KEY_WOW64_32KEY):
+            k = klic(koren, verze + 'App Paths\\' + exe, pohled)
+            if k and hodnota(k):
+                r.append(Path(hodnota(k)).parent)
+            for n, k in podklice(koren, verze + 'Uninstall', pohled):
+                if jm in (n + hodnota(k, 'DisplayName')).lower():
+                    ikona = hodnota(k, 'DisplayIcon').split(',')[0].strip('"')
+                    for d in [Path(x) for x in (hodnota(k, 'InstallLocation'), ikona and str(Path(ikona).parent)) if x]:
+                        r += [d / 'bin', d]
+    registr_windows.store = False
+    for n, k in podklice(w.HKEY_CURRENT_USER, 'Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\Repository\\Packages', 0):
+        if jm in n.lower():
+            registr_windows.store = True
+    return [d for d in r if 'program files\\windowsapps' not in str(d).lower()]
+
+
+registr_windows.store = False
+
+
+def mezipamet(druh):
+    """Složka pro výsledky, které se hodí příště (druh: svg, sazba), nebo None. Co se měsíc nepoužilo, se smaže."""
+    try:
+        if os.environ.get('WRISET_BEZ_MEZIPAMETI'):
+            return None
+        if WINDOWS:
+            koren = Path(os.environ['LOCALAPPDATA']) / 'wriset'
+        else:
+            koren = Path(os.environ.get('XDG_CACHE_HOME') or str(Path.home() / '.cache')) / 'wriset'
+        d = koren / druh
+        d.mkdir(parents=True, exist_ok=True)
+        if druh not in mezipamet.uklizeno:
+            mezipamet.uklizeno.add(druh)
+            for f in d.iterdir():
+                if time.time() - f.stat().st_mtime > 30 * 86400:
+                    f.unlink()
+        return d
+    except (OSError, KeyError, RuntimeError):
+        return None
+
+
+mezipamet.uklizeno = set()
+
+
+def uloz_do_mezipameti(d, jmeno, data):
+    """Zápis přes dočasný soubor, aby v mezipaměti nezůstala půlka souboru."""
+    try:
+        t = d / ('%s.%d' % (jmeno, os.getpid()))
+        t.write_bytes(data)
+        nahrad_soubor(t, d / jmeno)
+    except OSError:
+        pass
+
+
+def rada_svg():
+    if registr_windows.store:
+        return _t('Inkscape z Microsoft Storu nemohou jiné programy spouštět. Nainstalujte verzi z inkscape.org/release, ta ze Storu může zůstat.')
+    return _t('Nainstalujte ho: ') + prikaz_instalace('librsvg2-bin')
+
+
+def jde_spustit(prog):
+    try:
+        return not program([prog, '--version'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60).returncode
+    except subprocess.TimeoutExpired:                      # první spuštění může být pomalé
+        return True
+    except OSError:
+        return False
+
+
+def je_soubor(f):
+    try:
+        return f.exists()
+    except OSError:                                        # do složky nemá uživatel přístup
+        return False
+
+
+def priprav_windows():
+    """Programy, které nejsou v PATH, a proměnné Pythonu z LibreOffice, které by jiným programům vadily."""
+    for x in ('PYTHONHOME', 'PYTHONPATH', 'UNO_PATH', 'URE_BOOTSTRAP'):
+        os.environ.pop(x, None)
+    koren = [Path(os.environ[x]) for x in ('LOCALAPPDATA', 'ProgramFiles', 'ProgramW6432', 'ProgramFiles(x86)') if os.environ.get(x)]
+    disk = Path(os.environ.get('SystemDrive', 'C:') + os.sep)
+    cislo = lambda d: [int(n) for n in re.findall(r'\d+', str(d))]
+    for prog, kde in (
+            ('lualatex', [d / x for d in koren for x in ('Programs/MiKTeX/miktex/bin/x64', 'MiKTeX/miktex/bin/x64')] +
+             sorted(disk.glob('texlive/*/bin/win*'), key=cislo, reverse=True)),
+            ('inkscape', [d / x for d in koren for x in ('Inkscape/bin', 'Programs/Inkscape/bin', 'Inkscape', 'Microsoft/WindowsApps')])):
+        if not shutil.which(prog):
+            for d in kde + registr_windows(prog + '.exe'):
+                if je_soubor(d / (prog + '.exe')):
+                    os.environ['PATH'] = os.environ.get('PATH', '') + os.pathsep + str(d)
+                    break
+
+
+def docasna_slozka():
+    """Kde se sází. LaTeXu ve Windows vadí diakritika v cestě (C:\\Users\\Jiří), proto její krátký název."""
+    d = tempfile.gettempdir()
+    if WINDOWS and not d.isascii():
+        try:
+            import ctypes
+            b = ctypes.create_unicode_buffer(600)
+            if 0 < ctypes.windll.kernel32.GetShortPathNameW(d, b, 600) < 600:
+                d = b.value
+        except (ImportError, AttributeError, OSError):
+            pass
+    return d
+
+
+def slozka_nastaveni():
+    """Stejnou složku počítá makro ve funkci SlozkaNastaveni."""
+    if WINDOWS:
+        return Path(os.environ.get('APPDATA') or Path.home() / 'AppData' / 'Roaming')
+    return Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config')
+
+
+def nahrad_soubor(novy, cil):
+    """Přejmenování, které ve Windows počká, než makro cílový soubor dočte."""
+    for i in range(40):
+        try:
+            return novy.replace(cil)
+        except PermissionError:
+            if not WINDOWS or i == 39:
+                raise
+            time.sleep(0.05)
+
+
+def jmeno_pisma(soubor):
+    """(rodina, řez) ze souboru TTF nebo OTF, nebo None; řez: 0 obyčejný, 1 tučný, 2 kurzíva, 3 tučná kurzíva."""
+    try:
+        with open(str(soubor), 'rb') as f:
+            hl = f.read(12)
+            pocet, mista = int.from_bytes(hl[4:6], 'big'), {}
+            for _ in range(min(pocet, 64)):
+                z = f.read(16)
+                mista[z[:4]] = int.from_bytes(z[8:12], 'big'), int.from_bytes(z[12:16], 'big')
+            od, delka = mista[b'name']
+            f.seek(od)
+            d = f.read(delka)
+    except (OSError, KeyError):
+        return None
+    cislo = lambda i: int.from_bytes(d[i:i + 2], 'big')
+    texty = {}
+    for i in range(6, 6 + 12 * cislo(2), 12):
+        platforma, _, jazyk, co, dl, kde = (cislo(i + 2 * j) for j in range(6))
+        if platforma == 3 and co in (1, 2) and (co not in texty or jazyk == 0x409):
+            texty[co] = d[cislo(4) + kde:cislo(4) + kde + dl].decode('utf-16-be', 'replace')
+    rez = {'regular': 0, 'book': 0, 'bold': 1, 'italic': 2, 'oblique': 2, 'bold italic': 3, 'bold oblique': 3}.get(texty.get(2, '').lower())
+    return (texty[1], rez) if 1 in texty and rez is not None else None
+
+
+def slozky_pisem():
+    """Složky s písmy Windows: společná a uživatelova."""
+    mozne = [Path(os.environ.get('SystemRoot', 'C:/Windows')) / 'Fonts', Path(os.environ.get('LOCALAPPDATA', '')) / 'Microsoft/Windows/Fonts']
+    return [d for d in mozne if d.is_dir()] if WINDOWS else []
+
+
+def pisma_libreoffice():
+    """Písma přibalená k LibreOffice: rodina -> soubory řezů. Instalátor je ve Windows dává mezi písma systému,
+    rozbalená verze je má jen u sebe, a tam je LaTeX sám nenajde."""
+    if pisma_libreoffice.je is None:
+        pisma_libreoffice.je, kde = {}, os.environ.get('WRISET_PISMA_LO')
+        if kde or WINDOWS:
+            mozne = [Path(kde)] if kde else [d / 'share' / 'fonts' / 'truetype' for d in list(Path(sys.executable).parents) + [
+                Path(os.environ[x]) / 'LibreOffice' for x in ('ProgramFiles', 'ProgramW6432') if os.environ.get(x)]]
+            soubory = sorted(next((d for d in mozne if d.is_dir()), Path(os.devnull)).glob('*.[to]tf'))
+            for d in slozky_pisem():
+                soubory += sorted(f for x in ('DejaVu*.ttf', 'Liberation*.ttf') for f in d.glob(x))
+            for f in soubory:
+                j = jmeno_pisma(f)
+                if j:
+                    pisma_libreoffice.je.setdefault(j[0], {}).setdefault(j[1], f)
+    return pisma_libreoffice.je
+
+
+pisma_libreoffice.je = None
+
+
+def prikaz_instalace(apt):
+    """Rada, jak doinstalovat programy a písma, které se v Linuxu berou z apt."""
+    if not WINDOWS:
+        return 'sudo apt install ' + apt
+    return {'librsvg2-bin': 'winget install Inkscape.Inkscape', 'imagemagick': 'winget install ImageMagick.ImageMagick',
+            'texlive-luatex': 'winget install MiKTeX.MiKTeX'}.get(apt, apt)
 
 INI = """; Nastavení převodníku WriSet. Řádky začínající středníkem jsou poznámky.
 [wriset]
@@ -41,6 +275,8 @@ presouvat_obrazky = ano
 obtekani = ano
 ; Barva odkazů (HTML), nebo "ne"
 barva_odkazu = 1F3A93
+; Citace: "dokument" = jak jsou zvolené v dokumentu, "cislo" = [1], "autor" = (Novák, 2020)
+citace = dokument
 ; Uložit vedle PDF i složku se zdrojovým kódem LaTeXu (ano/ne)
 ulozit_tex = ne
 """
@@ -69,14 +305,16 @@ move_images = yes
 text_wrap = yes
 ; Colour of links (HTML), or "no"
 link_color = 1F3A93
+; Citations: "document" = as chosen in the document, "number" = [1], "author" = (Smith, 2020)
+citations = document
 ; Save a folder with the LaTeX source code next to the PDF (yes/no)
 save_tex = no
 """
 # anglické volby nastavení; uvnitř programu se pracuje s českými
 VOLBY = {'font': 'pismo', 'heading_font': 'pismo_nadpisu', 'table_font': 'pismo_tabulek', 'font_size': 'velikost', 'line_spacing': 'radkovani',
          'hyphenation': 'deleni_slov', 'paragraphs': 'odstavce', 'nonbreaking_spaces': 'nezlomitelne_mezery', 'move_images': 'presouvat_obrazky',
-         'text_wrap': 'obtekani', 'link_color': 'barva_odkazu', 'save_tex': 'ulozit_tex'}
-HODNOTY = {'document': 'dokument', 'indent': 'odsazeni', 'space': 'mezera', 'caption': 'popisek'}
+         'text_wrap': 'obtekani', 'link_color': 'barva_odkazu', 'citations': 'citace', 'save_tex': 'ulozit_tex'}
+HODNOTY = {'document': 'dokument', 'indent': 'odsazeni', 'space': 'mezera', 'caption': 'popisek', 'number': 'cislo', 'author': 'autor'}
 
 
 # ------------------------------------------------------------------ jazyk hlášení
@@ -95,7 +333,8 @@ class Jazyk:
             try:
                 d = json.loads(Path(__file__).resolve().with_name('wriset-%s.json' % cls.kod).read_text('utf8'))
             except (OSError, ValueError) as e:
-                sys.stderr.write('WriSet: %s\n' % e)
+                if sys.stderr is not None:
+                    sys.stderr.write('WriSet: %s\n' % e)
                 return
             cls.texty, cls.komentare = d['texty'], d['komentare']
             # hlášení s doplněnou hodnotou, například „… přesahuje okraj o %.0f mm“
@@ -415,10 +654,14 @@ class Prevod:
             for x in k.iter(N('draw:frame')):
                 if x.find(N('draw:image')) is not None and 'rotate' in A(x, 'draw:transform', ''):
                     self.rozmer_otoceneho(x)
+        jaz = wriset_citace.jazyk_dokumentu(self.styles)
+        cit = wriset_citace.prepis(self.content, self.styles, nast['citace'].lower(), Jazyk.kod if jaz in ('', 'none', 'zxx') else jaz)
         self.S = Styly(self.styles, self.content)
         self.upoz = OrderedDict()
         for x in nast.get('chyby', ()):
             self.pozn('V souboru nastavení wriset.ini je chyba', x)
+        if cit and not cit[1]:
+            self.pozn('Dokument má citace, ale ne seznam literatury (WriSet: seznam literatury)')
         self.kod, self.dalsi_pisma = False, OrderedDict()
         self.scitat = self._scitat_mezery()
         self.skryto = []
@@ -437,6 +680,8 @@ class Prevod:
         self.byl_text = False                              # za titulní částí se smějí přesouvat obrázky
         self.v_krabici, self.v_plov, self.okoli, self.hrube = 0, False, None, False
         self.tmave = False                                 # text leží na tmavém pozadí
+        self.svg_znak = self.svg_pamet = None
+        self.prazdne_svg, self.bez_svg = set(), ''             # bez_svg = proč obrázky SVG nejde převést
         self.svg_hotovo, self.kde = 0, kde                 # kde = (dokument .odt, výsledné PDF)
         self.rozmery = {}                                  # původní velikost obrázků v mm, kvůli oříznutí
         self.zaklad = self._zaklad()
@@ -762,7 +1007,7 @@ class Prevod:
             for e in rod:
                 if q(e) == 'text:p':
                     c[A(e, 'text:style-name')] += len(cisty_text(e))
-                elif q(e) == 'text:section':
+                elif q(e) == 'text:section' and not A(e, 'text:name', '').startswith(wriset_citace.ODDIL):   # v krátkém textu by převážil seznam literatury
                     pocitej(e)
         pocitej(self.content.find('.//' + N('office:text')))
         if not any(n and not kod(jm) for jm, n in c.items()):   # běžný text je jen v seznamech
@@ -808,6 +1053,7 @@ class Prevod:
 
     @staticmethod
     def neopravuj(s):
+        s = vycisti_kod(s)
         pomlcka = '--' if 'tikz' in s or not re.search(r'\$|\\\(|\\\[|\\begin\{', s) else '-'
         for a, b in (('\u201e', '"'), ('\u201c', '"'), ('\u201d', '"'), ('\u201a', "'"), ('\u2018', "'"), ('\u2019', "'"),
                      ('\u2013', pomlcka), ('\u2014', '---'), ('\u2212', '-'), ('\u2011', '-'), ('\u00a0', ' '), ('\u202f', ' '),
@@ -877,6 +1123,14 @@ class Prevod:
                    lambda m: re.sub(r'\n\s*(?=\n)', '', m[0]), r, flags=re.S)
         return self.kus(r, True, odstavce[0]) if r.strip() else ''
 
+    def kod_bez_stylu(self, e):
+        """Formátovaný text vložený do prázdného odstavce LaTeX přijde i se svým stylem a prázdný odstavec zůstane až za ním."""
+        if e is None or q(e) not in ('text:p', 'text:list') or self.je_latex('paragraph', e):
+            return
+        p = [x for x in e.iter() if q(x) == 'text:p'][-1:]
+        if p and re.search(r'\\(?:end|begin|frac|label|text)\s*\{|\\\]\s*$|\$\$\s*$|^\s*\$.*\$\s*$', self.surovy(p[0])):
+            self.pozn('Vložený kód nemá styl LaTeX, vysázel se jako obyčejný text. Označte ho a zvolte WriSet: odstavec je kód LaTeX', '', p[0], True)
+
     def dosad(self, s):
         """Vrátí odložené kódy na místo a zapamatuje si, na kterých řádcích jsou."""
         out, r = [], 1
@@ -886,8 +1140,15 @@ class Prevod:
             if i % 2:
                 kod, blok = self.kody[int(x)]
                 x = kod
-                if blok:
-                    x = ('\\sazbarovnice\n' if re.match(r'\\\[|\$\$|\\begin\{(%s)\}' % ROVNICE, kod) else '') + kod + '\n'
+                if blok == 'preambule':
+                    x += '\n'
+                elif blok:
+                    if re.match(r'\\\[|\$\$|\\begin\{(%s)\}' % ROVNICE, kod):
+                        x = '\\sazbarovnice\n' + kod + '\n'
+                    elif re.search("``|''|--|[a-zA-Z]'", kod):        # uvozovky, apostrof a pomlčky jako v LaTeXu
+                        x = '\\sazbakod\n' + kod + '\n\\sazbakodkonec\n'
+                    else:
+                        x += '\n'
                 else:                                      # každý kód na vlastním řádku, aby šla najít chyba
                     out.append('%\n')
                     r += 1
@@ -929,7 +1190,7 @@ class Prevod:
             chyba = zkontroluj_kod(kod)
             if chyba:
                 raise Chyba(_t('Chyba v odstavci LaTeX preambule, %s:\n\n%s') % (chyba, zkrat(kod)))
-            self.kody.append((kod, True))
+            self.kody.append((kod, 'preambule'))
             r += '\x03%d\x04' % (len(self.kody) - 1)
         return r
 
@@ -1065,8 +1326,7 @@ class Prevod:
             self.dalsi_pisma[f] = ('\\pismo' + cislice(len(self.dalsi_pisma) + 1, 'A'), mono)
         return self.dalsi_pisma[f][0]
 
-    @staticmethod
-    def najdi(f, prikaz, mono=False):
+    def najdi(self, f, prikaz, mono=False):
         """Kód, který najde písmo f. Latin Modern se bere přímo ze souborů, v Writeru má jiný název než v TeXu."""
         m = re.match(r'(?:LM|Latin Modern) ?(Roman|Sans|Mono)\b', f, re.I)
         if m:
@@ -1083,7 +1343,17 @@ class Prevod:
                 elif re.search(r'\b17$', f):
                     rada = ('lmroman17-regular', 'lmroman12-bold', 'lmroman12-italic', rada[3])
             return '\\sazbasoubor{%s}{%s.otf}{%s.otf}{%s.otf}{%s.otf}\n' % ((prikaz,) + rada)
-        return '\\najdi%s{%s}{%s}\n' % ('mono' if mono else 'pismo', f, prikaz)
+        r = '\\najdi%s{%s}{%s}\n' % ('mono' if mono else 'pismo', f, prikaz)
+        rezy = pisma_libreoffice().get(f, {})
+        if 0 in rezy:                                      # písmo jen v LibreOffice: vezme se ze souborů vedle dokumentu
+            jm = [self.soubor_pisma(rezy.get(i, rezy[0])) for i in range(4)]
+            return '\\IfFontExistsTF{%s}{%s}{\\sazbasoubor{%s}{%s}{%s}{%s}{%s}}\n' % ((f, r.strip(), prikaz) + tuple(jm))
+        return r
+
+    def soubor_pisma(self, f):
+        if not (self.prac / f.name).exists():
+            shutil.copyfile(str(f), str(self.prac / f.name))
+        return f.name
 
     def definice_pisem(self):
         return ''.join('\\newcommand%sdef{\\newfontfamily%s}\n' % (c, c) + self.najdi(f, c + 'def', mono)
@@ -1569,9 +1839,14 @@ class Prevod:
             jm = self.obrazek(cesta, f)
             if jm:
                 self.upoz = pred
+                if self.bez_svg and i is not img[0]:
+                    self.upoz.setdefault('Místo obrázku SVG je v PDF jeho náhrada s nižším rozlišením, není čím ho převést', []).append(self.bez_svg)      # rada celá, bez zkrácení
+                    self.pozn('Místo obrázku SVG je v PDF jeho náhrada s nižším rozlišením, není čím ho převést', self.popis_objektu(f), f, True)
                 break
         if not jm:
             return r'\fbox{\textbf{%s}}' % _t('CHYBÍ OBRÁZEK')
+        if cesta in self.prazdne_svg:
+            self.pozn('Obrázek SVG je po převodu prázdný, v PDF není nic vidět', self.popis_objektu(f), f, True)
         if w <= 0 or h <= 0:                               # rozměr v dokumentu chybí: vezme se skutečná velikost
             r = self.rozmery.get(cesta) or (40, 30)
             w, h = (w, w * r[1] / r[0]) if w > 0 else (h * r[0] / r[1], h) if h > 0 else r
@@ -1689,15 +1964,21 @@ class Prevod:
             (self.prac / 'obr' / (jm + pr)).write_bytes(data)
             self.obr[cesta] = 'obr/' + jm + ('.pdf' if pr == '.svg' else pr)
             if pr == '.svg' and not self.preved_svg(self.prac / 'obr' / (jm + pr)):
-                self.pozn('Obrázek SVG se nepodařilo převést, v PDF je místo něj rámeček', self.popis_objektu(f) if f is not None else cesta, f, True)
+                if self.bez_svg:
+                    self.upoz.setdefault('Obrázky SVG, kresby, grafy a vzorce z editoru Math v PDF chybí, není čím je převést', []).append(self.bez_svg)      # rada celá, bez zkrácení
+                    self.pozn('Obrázky SVG, kresby, grafy a vzorce z editoru Math v PDF chybí, není čím je převést', self.popis_objektu(f) if f is not None else cesta, f, True)
+                else:
+                    self.pozn('Obrázek SVG se nepodařilo převést, v PDF je místo něj rámeček', self.popis_objektu(f) if f is not None else cesta, f, True)
                 self.obr[cesta] = None
+            elif pr == '.svg' and prazdne_pdf((self.prac / 'obr' / (jm + '.pdf')).read_bytes()):
+                self.prazdne_svg.add(cesta)
         elif self.na_png(data, pr, jm):
             self.obr[cesta] = 'obr/' + jm + '.png'
             if not self.rozmery[cesta]:
                 self.rozmery[cesta] = rozmer_obrazku((self.prac / 'obr' / (jm + '.png')).read_bytes(), '.png')
         else:
             if pr in FORMATY:
-                pr += _t(' bez programu ImageMagick (sudo apt install imagemagick)')
+                pr += _t(' bez programu ImageMagick') + ' (%s)' % prikaz_instalace('imagemagick')
             self.pozn('Formát obrázku %s neumím převést' % pr, self.popis_objektu(f) if f is not None else cesta, f, True)
             self.obr[cesta] = None
         return self.obr[cesta]
@@ -1716,11 +1997,70 @@ class Prevod:
             with Image.open(str(zdroj)) as o:
                 o.convert('RGBA' if 'transparency' in o.info or o.mode in ('RGBA', 'LA', 'PA') else 'RGB').save(str(cil))
         except Exception:
-            prog = shutil.which('magick') or shutil.which('convert')
+            prog = shutil.which('magick') or not WINDOWS and shutil.which('convert')     # convert je ve Windows převod disku
             if prog:
-                subprocess.run([prog, str(zdroj) + '[0]', str(cil)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+                program([prog, str(zdroj) + '[0]', str(cil)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
         zdroj.unlink()
         return cil.exists()
+
+    def otisk_svg(self, data):
+        return hashlib.sha256(self.svg_znak + data).hexdigest()[:32]
+
+    def svg_z_davky(self, soubor, ink):
+        """PDF obrázku z minulého převodu, nebo z hromadného převodu všech SVG v dokumentu; jinak None."""
+        slozka = self.prac / 'svg'
+        if self.svg_znak is None:
+            # jiný Inkscape nebo nově nainstalovaná písma mohou dát jiný obrázek
+            self.svg_znak = repr([ink, VERZE] + [x.stat().st_mtime_ns for x in [Path(ink)] + slozky_pisem()]).encode('utf8')
+            self.svg_pamet = mezipamet('svg') if WINDOWS or os.environ.get('WRISET_PAMET_SVG') else None
+            slozka.mkdir(exist_ok=True)
+            self.davka_svg(slozka, ink)
+        jm = self.otisk_svg(soubor.read_bytes()) + '.pdf'
+        for d in (slozka, self.svg_pamet):
+            f = d / jm if d else None
+            try:
+                if f and f.stat().st_size:
+                    if d is self.svg_pamet:
+                        os.utime(str(f))
+                    return f
+            except OSError:
+                pass
+        return None
+
+    def davka_svg(self, slozka, ink):
+        jmena = {h for k in (self.content, self.styles) for x in k.iter(N('draw:image')) for h in [A(x, 'xlink:href', '')] if h}
+        cekaji = []
+        for cesta in sorted(jmena | set(self.kresby)):
+            try:
+                data = self.kresby.get(cesta) or self.zip.read(cesta)
+            except KeyError:
+                continue
+            data, pr = pozna_obrazek(data, Path(cesta).suffix.lower())
+            if pr != '.svg' or not obrazek_cely(data, pr):
+                continue
+            jm = self.otisk_svg(data)
+            f = slozka / (jm + '.svg')
+            if f.exists() or (slozka / (jm + '.pdf')).exists() or self.svg_pamet and (self.svg_pamet / (jm + '.pdf')).exists():
+                continue
+            f.write_bytes(data)
+            if not vadne_xml(f):
+                cekaji.append(jm)
+        for i in range(0, len(cekaji), 30):
+            self.hlas(_t('Převádím obrázky SVG (%d)…') % (i + 1))
+            Beh.zkontroluj()
+            cast = cekaji[i:i + 30]
+            try:
+                program([ink, '--export-type=pdf'] + [x + '.svg' for x in cast], cwd=str(slozka), stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL, timeout=120 + 5 * len(cast))
+            except (OSError, subprocess.TimeoutExpired):   # zbylé se zkusí po jednom a chyba se ohlásí tam
+                for x in cast:
+                    if (slozka / (x + '.pdf')).exists():   # poslední může být nedopsaný
+                        (slozka / (x + '.pdf')).unlink()
+                return
+            for x in cast:
+                f = slozka / (x + '.pdf')
+                if self.svg_pamet and f.exists() and f.stat().st_size:
+                    uloz_do_mezipameti(self.svg_pamet, f.name, f.read_bytes())
 
     def preved_svg(self, soubor):
         """SVG na vektorové PDF; False = soubor je vadný."""
@@ -1729,24 +2069,44 @@ class Prevod:
             return True
         rsvg, ink = shutil.which('rsvg-convert'), shutil.which('inkscape')
         if not (rsvg or ink):
-            raise Chyba(_t('Chybí program na převod SVG. Nainstalujte ho: sudo apt install librsvg2-bin'))
+            self.bez_svg = _t('Chybí program na převod SVG.') + ' ' + rada_svg()
+        if self.bez_svg:                                   # zbytek dokumentu se vysází i bez něj
+            return False
+        if not rsvg:                                       # start Inkscapu trvá dlouho: převede všechny obrázky najednou
+            hotovy = self.svg_z_davky(soubor, ink)
+            if hotovy:
+                shutil.copyfile(str(hotovy), str(c))
+                return True
         self.svg_hotovo += 1
         if self.svg_hotovo % 40 == 1:
             self.hlas(_t('Převádím obrázky SVG (%d)…') % self.svg_hotovo)
         Beh.zkontroluj()
-        for cmd in ([rsvg, '-f', 'pdf', '-o', str(c), str(soubor)] if rsvg else None,
+        nejde, pro_rsvg = None, soubor
+        if rsvg:
+            data = soubor.read_bytes()
+            upr = rozbal_orez(data)
+            if upr is not data:
+                pro_rsvg = soubor.with_name(soubor.stem + '-orez.svg')
+                pro_rsvg.write_bytes(upr)
+        for cmd in ([rsvg, '-f', 'pdf', '-o', str(c), str(pro_rsvg)] if rsvg else None,
                     [ink, str(soubor), '--export-type=pdf', '--export-filename=' + str(c)] if ink else None):
             if cmd and cmd[0] == ink and vadne_xml(soubor):    # Inkscape by z něj bez chyby udělal prázdný obrázek
                 continue
             if cmd:
                 try:
-                    r = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, timeout=120)
+                    r = program(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, timeout=120)
                     if not r.returncode and c.exists() and c.stat().st_size:
+                        if cmd[0] == ink and self.svg_pamet:
+                            uloz_do_mezipameti(self.svg_pamet, self.otisk_svg(soubor.read_bytes()) + '.pdf', c.read_bytes())
                         return True
                 except subprocess.TimeoutExpired:
                     pass
+                except OSError as e:
+                    nejde = '%s (%s)' % (cmd[0], e.strerror or e)
                 if c.exists():
                     c.unlink()
+        if nejde:                                          # obrázek za to nemůže
+            self.bez_svg = _t('Program na převod SVG nejde spustit: %s') % nejde + '. ' + rada_svg()
         return False
 
     # ---------- číslování nadpisů
@@ -1865,14 +2225,14 @@ class Prevod:
         t = self.radek(h, v, True).strip()                 # čistý text pro obsah, záložky a záhlaví
         # celý nadpis s poznámkami, obrázky a odkazy patří jen na své místo v textu
         slozity = any(q(x).startswith('draw:') or q(x) in ('text:note', 'text:bookmark-ref', 'text:reference-ref', 'text:sequence-ref',
-                                                           'text:note-ref', 'text:a') for x in h.iter()) \
+                                                           'text:note-ref', 'text:a', 'text:line-break') for x in h.iter()) \
             or zvyr(v) or prostrkani(v) or any(zvyr(sv) or prostrkani(sv) for sv in (
                 self.S('text', A(x, 'text:style-name'), False) for x in h.iter(N('text:span')))) \
             or v.get('text-underline-style', 'none') != 'none' or v.get('text-line-through-style', 'none') != 'none' or 'small-caps' == v.get('font-variant')
         pred, cely, za = [], t, []
         if slozity:
             self.pocet = uloz
-            pred, cely, za = self.rozdel_bloky(self.radek(h, v).replace('\\zlom ', ' ').strip())
+            pred, cely, za = self.rozdel_bloky(self.radek(h, v).strip())
         bloky = ''.join(self.blok_ramu(*b) + '\\nopagebreak\n' for b in pred + za)
         if not t and not cely:
             if bloky:
@@ -2688,6 +3048,8 @@ class Prevod:
                         not self.je_latex('paragraph', prvky[por + len(sk)], PREAMBULE):
                     sk.append(prvky[por + len(sk)])
                 r = self.blok_latexu(sk)
+                if not r:
+                    self.kod_bez_stylu(prvky[por - 1] if por else None)
                 if r:
                     out.append('' if v_ramci else self.strana(self.S('paragraph', A(e, 'text:style-name'))))
                     out.append('\n%s\\par\n' % r)
@@ -3107,7 +3469,7 @@ class Prevod:
         if not znak or ord(znak[0]) >= 0xE000:             # značky z OpenSymbolu nahradit běžnými
             znak = '•–▪'[min(uroven, 3) - 1]
         ciselny = L is not None and q(L) == 'text:list-level-style-number'
-        r = '\\begin{itemize}[label={},%s]\n' % rozm
+        r = '\\begin{itemize}[label={},nosep,%s]\n' % rozm
         volne = not bunka and not self.v_boxu and not self.vtab
         if uroven == 1 and volne and self.pred is not None and self.pred[0] == 'p' and pokazde[0]:
             nad = mm(self.S('paragraph', A(pokazde[0][0], 'text:style-name')).get('margin-top'))
@@ -3480,7 +3842,7 @@ class Prevod:
         for s, e in self.nevidene(telo):
             self.pozn('Text se nepodařilo převést a v PDF chybí', s, e)
         kpse = najdi_kpse()
-        if self.skrt and kpse and not subprocess.run([kpse, 'ulem.sty'], stdout=subprocess.PIPE).stdout.strip():
+        if self.skrt and kpse and not program([kpse, 'ulem.sty'], stdout=subprocess.PIPE).stdout.strip():
             self.pozn('Přeškrtnutí se nezobrazí, chybí balíček: %s' % (MIKTEX + 'ulem' if miktex() else 'sudo apt install texlive-plain-generic'))
         meta = {}
         try:
@@ -3517,6 +3879,9 @@ class Prevod:
         obsah = re.sub(r'\\begin\{tcolorbox\}\[([^\]]{80,})\]', lambda m: '\\begin{tcolorbox}[%s]' % ramecky.setdefault(
             m[1], 'ramecek' + str(len(ramecky) + 1)), obsah)
         stylove += ''.join('\\tcbset{%s/.style={%s}}\n' % (j, o) for o, j in ramecky.items())
+        nahr = pisma_libreoffice().get('DejaVu Sans', {}).get(0)
+        if nahr:
+            shutil.copyfile(str(nahr), str(self.prac / 'DejaVuSans.ttf'))    # v systému se může jmenovat i DejaVuSans_0.ttf
         return self.dosad(SABLONA % {
             'styly': stylove, 'zaklad': ceske_jmeno(self.jmeno_zakladu),
             'hlavni': '' if self.jazyk in ('cs', 'sk', 'en', 'de', 'pl') else '\\sazbahyf{%s}\n' % DELENI.get(self.jazyk, 'nohyphenation'),
@@ -3585,6 +3950,22 @@ def jmeno_prostredi(jm, obsazena):
         n += 1
         s = z + _t('Styl') + 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'[n % 26] * (n > 1)
     return s
+
+
+ZNAKY_KODU = {ord(a): b for a, b in zip('＼｛｝＄＿＾％＃＆', '\\{}$_^%#&')}      # čínské a japonské podoby příkazových znaků
+ZNAKY_KODU.update({ord(a): b for a, b in (
+    ('\ufb00', 'ff'), ('\ufb01', 'fi'), ('\ufb02', 'fl'), ('\ufb03', 'ffi'), ('\ufb04', 'ffl'),      # slitky z PDF: \\inﬁnity
+    ('\u02cb', '`'), ('\u2010', '-'), ('\r', '\n'), ('\x0b', '\n'), ('\x0c', '\n'), ('\x85', '\n'), ('\u2028', '\n'), ('\u2029', '\n'),
+    ('\ufffc', ''))})
+
+
+def vycisti_kod(s):
+    """Znaky, které se do kódu dostanou kopírováním z webu, PDF nebo chatu. Nejsou vidět, ale příkaz s nimi TeX nepozná."""
+    s = unicodedata.normalize('NFC', s.replace('\r\n', '\n')).translate(ZNAKY_KODU)
+    # spojovače písmen patří do některých písem (perština, hindština), v příkazech být nesmí
+    s = re.sub('(?<![^\x00-\x7f])[\u200c\u200d]|[\u200c\u200d](?![^\x00-\x7f])', '', s)
+    s = re.sub('[\x00-\x08\x0e-\x1f\x7f-\x9f\u061c\u180e\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufe0e\ufe0f\ufeff]', '', s)
+    return re.sub('[\u1680\u2000-\u200a\u205f\u3000]', ' ', s)
 
 
 def mezery_kodu(t):
@@ -3707,6 +4088,57 @@ def obrazek_cely(d, pr):
     if pr == '.pdf':
         return d[:5] == b'%PDF-' and b'%%EOF' in d[-2048:]
     return bool(d)
+
+
+def rozbal_orez(d):
+    """Skupina <g> uvnitř <clipPath> podle normy být nesmí a rsvg-convert pak skryje celou kresbu. Její tvary se vyjmou
+    a převezmou její posun a vlastnosti. Soubor bez takového ořezu se vrátí beze změny."""
+    if b'clipPath' not in d:
+        return d
+    try:
+        dok = minidom.parseString(d)
+    except (ExpatError, ValueError, LookupError):
+        return d
+    prvky = lambda e: [x for x in e.childNodes if x.nodeType == x.ELEMENT_NODE]
+    vlastnosti = lambda e: OrderedDict((a.strip(), b.strip()) for a, _, b in (x.partition(':') for x in e.getAttribute('style').split(';')) if a.strip())
+    zmena = False
+    orezy = [e for e in dok.getElementsByTagName('*') if e.tagName.split(':')[-1] == 'clipPath']
+    for o in orezy:
+        while True:
+            g = next((x for x in prvky(o) if x.tagName.split(':')[-1] == 'g'), None)
+            if g is None:
+                break
+            zmena, sg = True, vlastnosti(g)
+            for x in [] if 'none' in (sg.get('display'), g.getAttribute('display')) else prvky(g):
+                posun = (g.getAttribute('transform') + ' ' + x.getAttribute('transform')).strip()
+                sx = vlastnosti(x)
+                for a in ('clip-rule', 'visibility', 'font-family', 'font-size', 'font-weight', 'font-style', 'text-anchor'):
+                    h = sg.get(a) or g.getAttribute(a)
+                    if h and a not in sx and not x.hasAttribute(a):
+                        x.setAttribute(a, h)
+                if g.getAttribute('clip-path') and not x.getAttribute('clip-path') and not x.getAttribute('transform'):
+                    x.setAttribute('clip-path', g.getAttribute('clip-path'))
+                if posun:
+                    x.setAttribute('transform', posun)
+                o.insertBefore(x, g)
+            o.removeChild(g)
+    return dok.toxml('utf-8') if zmena else d
+
+
+def prazdne_pdf(d):
+    """Nekreslí PDF z převodu SVG vůbec nic? Hledá v proudech příkaz, který něco vykreslí."""
+    for m in re.finditer(rb'stream\r?\n', d):
+        if d[max(m.start() - 3, 0):m.start()] == b'end':
+            continue
+        k = d.find(b'endstream', m.end())
+        p = d[m.end():k if k > 0 else len(d)]
+        try:
+            p = zlib.decompressobj().decompress(p)
+        except zlib.error:                                 # nekomprimovaný proud
+            pass
+        if re.search(rb'(?:^|[\s)\]>])(?:S|s|f\*?|F|B\*?|b\*?|Do|Tj|TJ|sh|EI)(?=\s|$)', p):
+            return False
+    return True
 
 
 def okraj_svg(d):
@@ -3946,8 +4378,8 @@ def miktex():
     """Je LuaLaTeX z MiKTeXu? Rady k instalaci balíčků jsou pak jiné než pro TeX Live."""
     if miktex.je is None:
         lua = shutil.which('lualatex')
-        miktex.je = bool(lua) and b'MiKTeX' in subprocess.run([lua, '--version'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                                              stdin=subprocess.DEVNULL).stdout
+        miktex.je = bool(lua) and b'MiKTeX' in program([lua, '--version'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                                          stdin=subprocess.DEVNULL).stdout
     return miktex.je
 
 
@@ -3973,11 +4405,15 @@ def chybi_soubor(soubor, kody):
     s = _t('Balík %s z odstavce LaTeX preambule není nainstalovaný. Zkontrolujte, jestli je název správně.\n\n') % jm if muj \
         else _t('V LaTeXu chybí soubor %s.\n\n') % soubor
     if miktex():
+        if WINDOWS:
+            return s + _t('Nainstalujte ho v programu MiKTeX Console (Packages) nebo v příkazovém řádku:\n%s') % (MIKTEX + jmeno_miktex(soubor))
         return s + (_t('Nainstalujte ho v programu MiKTeX Console (Packages) nebo v terminálu:\n%s\n'
                     '(pokud je MiKTeX nainstalovaný pro všechny uživatele, sudo miktex --admin packages install …)') % (MIKTEX + jmeno_miktex(soubor)))
     kpse = najdi_kpse()
-    kde = subprocess.run([kpse, 'article.cls'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout.decode() if kpse else ''
-    if kde.strip() and not kde.startswith('/usr/share/'):  # TeX Live z tug.org má vlastní správce balíků
+    kde = program([kpse, 'article.cls'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout.decode() if kpse else ''
+    if WINDOWS or kde.strip() and not kde.startswith('/usr/share/'):  # TeX Live z tug.org má vlastní správce balíků
+        if WINDOWS:
+            return s + _t('Nainstalujte ho v příkazovém řádku:\n%s') % ('tlmgr install ' + jmeno_miktex(soubor))
         return s + _t('Nainstalujte ho v terminálu:\ntlmgr install %s\n(pokud nemáte práva k zápisu, použijte sudo a celou cestu k tlmgr)') % jm
     if soubor in BALIKY:
         return s + _t('Nainstalujte ho v terminálu:\nsudo apt install ') + BALIKY[soubor]
@@ -3991,11 +4427,16 @@ class NevejdeSe(Exception):
     """Něco je vyšší než strana; dokument se vysází znovu a tyto prvky se rozdělí nebo zmenší."""
 
 
-KLID, NEJDELE = 180, 780         # sekundy: bez známky pokroku, celkem (makro ve Writeru čeká 15 minut)
+KLID, NEJDELE = 420 if WINDOWS else 180, 780         # Windows: první sazba sestavuje seznam písem; sekundy: bez známky pokroku, celkem (makro ve Writeru čeká 15 minut)
 
 
 def ukonci(p):
     """Ukončí LuaLaTeX i s programy, které spustil."""
+    if WINDOWS:
+        program(['taskkill', '/T', '/F', '/PID', str(p.pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if p.poll() is None:
+            p.kill()
+        return
     try:
         os.killpg(p.pid, signal.SIGKILL)
     except OSError:
@@ -4007,7 +4448,7 @@ def spust_tex(lua, prac, konec, kody, pruchod=1, stran=0, hlas=None):
     vypis = Path(prac, 'vypis.txt')
     with open(str(vypis), 'wb') as f:
         p = subprocess.Popen([lua, '-interaction=nonstopmode', '-halt-on-error', '-file-line-error', 'dokument.tex'],
-                             cwd=str(prac), stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
+                             cwd=str(prac), stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, **({'creationflags': 0x08000000} if WINDOWS else {'start_new_session': True}))
         velikost, zmena, ukazano = -1, time.monotonic(), 0
         while True:
             try:
@@ -4059,11 +4500,53 @@ def precti_kontrolu(prac):
     return zn, mimo, bezela
 
 
-def vysazej(prac, hlas, upoz, kody=(), texty=(), smi_znovu=False, konec=None, vyrizene=(), misto=lambda x: '', stran=0):
+STAV_SAZBY = ('.aux', '.toc', '.out', '.lof')
+
+
+def soubor_sazby(prac, pdf):
+    """Kde je uložený stav minulé sazby téhož dokumentu. Po změně stylů nebo verze se začíná znovu."""
+    d = mezipamet('sazba')
+    hl = Path(prac, 'dokument.tex').read_bytes().split(b'\\begin{document}')[0]
+    return d and d / (hashlib.sha256(os.path.abspath(str(pdf)).encode('utf8', 'replace') + VERZE.encode() + hl).hexdigest()[:32] + '.zip')
+
+
+def obnov_sazbu(prac, f):
+    """Čísla stran, obsah a odkazy z minula: když se nezmění, stačí jeden průchod místo dvou."""
+    try:
+        with zipfile.ZipFile(str(f)) as z:
+            for x in STAV_SAZBY:
+                if 'dokument' + x in z.namelist():
+                    Path(prac, 'dokument' + x).write_bytes(z.read('dokument' + x))
+        return True
+    except (OSError, zipfile.BadZipFile, zlib.error, RuntimeError):
+        zahod_sazbu(prac)
+        return False
+
+
+def zahod_sazbu(prac):
+    for x in STAV_SAZBY:
+        if Path(prac, 'dokument' + x).exists():
+            Path(prac, 'dokument' + x).unlink()
+
+
+def uloz_sazbu(prac, f):
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, 'w', zipfile.ZIP_DEFLATED) as z:
+        for x in STAV_SAZBY:
+            if Path(prac, 'dokument' + x).exists():
+                z.writestr('dokument' + x, Path(prac, 'dokument' + x).read_bytes())
+    uloz_do_mezipameti(f.parent, f.name, b.getvalue())
+
+
+def stav_sazby(prac):
+    return tuple(Path(prac, 'dokument' + x).read_bytes() if Path(prac, 'dokument' + x).exists() else b'' for x in STAV_SAZBY)
+
+
+def vysazej(prac, hlas, upoz, kody=(), texty=(), smi_znovu=False, konec=None, vyrizene=(), misto=lambda x: '', stran=0, navazuje=False):
     lua = shutil.which('lualatex')
     if not lua:
-        raise Chyba(_t('Chybí LuaLaTeX. Nainstalujte ho: sudo apt install texlive-luatex'))
-    predtim = None
+        raise Chyba(_t('Chybí LuaLaTeX. Nainstalujte ho: ') + prikaz_instalace('texlive-luatex'))
+    predtim = stav_sazby(prac) if navazuje else None
     konec = konec or time.monotonic() + NEJDELE
     for i in range(1, 6):
         hlas(_t('Sázím dokument, průchod %d…') % i)
@@ -4071,6 +4554,10 @@ def vysazej(prac, hlas, upoz, kody=(), texty=(), smi_znovu=False, konec=None, vy
         stran = len(re.findall(r'\[\d+(?=[\]\s{<])', vystup)) or stran
         lp = Path(prac, 'dokument.log')
         log = lp.read_text('utf8', 'replace') if lp.exists() else vystup
+        if (kod_konce or not Path(prac, 'dokument.pdf').exists()) and navazuje and i == 1:
+            zahod_sazbu(prac)                              # příčinou může být stav z minula
+            predtim = None
+            continue
         if kod_konce or not Path(prac, 'dokument.pdf').exists():
             m = re.search(r"File `([^']+)' not found", log)
             if m:
@@ -4092,8 +4579,7 @@ def vysazej(prac, hlas, upoz, kody=(), texty=(), smi_znovu=False, konec=None, vy
         velke = {n for druh, _, n, _ in mimo if druh in 'MD' and n not in vyrizene}
         if velke and smi_znovu:
             raise NevejdeSe(velke)
-        ted = tuple(Path(prac, 'dokument' + x).read_bytes() if Path(prac, 'dokument' + x).exists() else b''
-                    for x in ('.aux', '.toc', '.out', '.lof'))
+        ted = stav_sazby(prac)
         if ted == predtim:
             break
         predtim = ted
@@ -4150,7 +4636,7 @@ def doplnit_nastaveni(p):
 
 
 def nacti_nastaveni(cesta=None):
-    p = Path(cesta) if cesta else Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config') / 'wriset' / 'wriset.ini'
+    p = Path(cesta) if cesta else soubor_nastaveni()
     if not p.exists() and not cesta:
         try:
             p.parent.mkdir(parents=True, exist_ok=True)
@@ -4202,7 +4688,7 @@ def nacti_nastaveni(cesta=None):
                                                                    if jm in VOLBY else n[k]))
     ANO, NE = ('ano', 'yes', 'true', '1'), ('ne', 'no', 'false', '0')
     for k, moz in (('nezlomitelne_mezery', ANO + NE), ('ulozit_tex', ANO + NE), ('obtekani', ANO + NE), ('presouvat_obrazky', ANO + NE + ('popisek', 'popisky')),
-                   ('odstavce', ('dokument', 'odsazeni', 'mezera')), ('deleni_slov', ANO + ('dokument',))):
+                   ('odstavce', ('dokument', 'odsazeni', 'mezera')), ('citace', ('dokument', 'cislo', 'autor')), ('deleni_slov', ANO + ('dokument',))):
         if n[k].lower() not in moz:
             spatne(k)
     ba = re.match(r'#?([0-9a-fA-F]{6})$', n['barva_odkazu'])
@@ -4233,7 +4719,7 @@ def nacti_nastaveni(cesta=None):
 
 
 # hlášení podle závažnosti; co tu není, patří mezi věci ke kontrole
-VAZNE = ('Text se nepodařilo', 'POZOR', 'Obrázek je poškozený', 'Obrázek SVG se', 'Obrázek není uložený', 'Formát obrázku', 'Znak chybí', 'Kresbu z Writeru',
+VAZNE = ('Text se nepodařilo', 'Vložený kód nemá', 'POZOR', 'Obrázek je poškozený', 'Obrázek SVG se', 'Obrázek SVG je', 'Obrázky SVG, kresby', 'Obrázek není uložený', 'Formát obrázku', 'Znak chybí', 'Kresbu z Writeru',
          'Vložený objekt', 'Neznámý objekt', 'Křížový odkaz nemá', 'Odkaz uvnitř', 'Odkaz v kódu', 'Přeškrtnutí se nezobrazí')
 INFORMACE = ('Skrytý text', 'Koncové poznámky', 'Textový rámeček', 'Dokument obsahuje sledované', 'Popisky měly', 'Odstavec měl skoro', 'Ručně upravený',
              'Obrázek vyšší než strana', 'Dvojité a prostorové', 'Sloupce mají', 'U nadpisu převádím', 'Z kresleného tvaru', 'Vynechal jsem prázdný')
@@ -4287,6 +4773,28 @@ def zachovej_upravy(f):
         n += 1
 
 
+class Docasna(tempfile.TemporaryDirectory):
+    """Dočasná složka; soubor, který ve Windows ještě drží jiný program, nezmaří hotový převod."""
+    def cleanup(self):
+        try:
+            super().cleanup()
+        except OSError:
+            if not WINDOWS:
+                raise
+
+
+def over_zapis(pdf):
+    """Zjistí před sazbou, jestli půjde PDF uložit. Obsah existujícího souboru se nezmění."""
+    try:
+        je = pdf.exists()
+        with open(str(pdf), 'r+b' if je else 'xb'):
+            pass
+        if not je:
+            pdf.unlink()
+    except OSError as e:
+        raise Chyba(_t('PDF nejde uložit do %s. Nejspíš je otevřené v jiném programu (Adobe Reader otevřený soubor zamyká), nebo se do složky nesmí zapisovat. Zavřete ho a převod spusťte znovu.') % pdf + '\n\n(%s)' % (e.strerror or e))
+
+
 def spust(odt, pdf, tex_dir=False, nastaveni=None, hlas=print, kresby=None):
     odt, pdf = Path(odt), Path(pdf)
     if odt.is_dir():
@@ -4297,12 +4805,13 @@ def spust(odt, pdf, tex_dir=False, nastaveni=None, hlas=print, kresby=None):
         pdf = pdf / (odt.stem + _t('-sazba.pdf'))
     if pdf.exists() and os.path.samefile(str(odt), str(pdf)):
         raise Chyba(_t('Výsledné PDF má stejný název jako dokument %s, přepsalo by ho. Zadejte jiný název.') % odt)
+    over_zapis(pdf)
     n = nacti_nastaveni(nastaveni)
     pomoc = [Path(__file__).resolve().with_name(x) for x in ('wriset.lua', 'wriset-prikazy.tex')]
     for f in pomoc:
         if not f.exists():
             raise Chyba(_t('Vedle wriset.py chybí soubor %s. Zkopírujte z WriSet.oxt celou složku python.') % f.name)
-    with tempfile.TemporaryDirectory(prefix='wriset-') as prac:
+    with Docasna(prefix='wriset-', dir=docasna_slozka()) as prac:
         for f in pomoc:
             shutil.copy(str(f), prac)
         hlas(_t('Čtu dokument…'))
@@ -4310,12 +4819,16 @@ def spust(odt, pdf, tex_dir=False, nastaveni=None, hlas=print, kresby=None):
         try:
             for pokus in range(7):
                 p = Prevod(odt, prac, n, hlas, urovne, (os.path.abspath(str(odt)), os.path.abspath(str(pdf))), kresby)
-                Path(prac, 'dokument.tex').write_text(p.preved(), 'utf8')
+                Path(prac, 'dokument.tex').write_bytes(p.preved().encode('utf8'))
+                pamet = soubor_sazby(prac, pdf)
+                navazuje = pokus == 0 and bool(pamet) and pamet.exists() and obnov_sazbu(prac, pamet)
                 try:
                     stran = vysazej(prac, hlas, p.upoz, p.radky_kodu, [p.s_mistem(*x) for x in p.texty], pokus < 6, konec,
                                     {x for x, k in urovne.items() if k > (0 if x == 0 else 4)},
                                     lambda x: p.mista_kodu.get(x, '') if isinstance(x, str) else p.misto(p.prvky.get(x)) if x else '',
-                                    max([m[0] for m in p.mista.values()] or [0]) if p.zna_strany else 0)
+                                    max([m[0] for m in p.mista.values()] or [0]) if p.zna_strany else 0, navazuje)
+                    if pamet:
+                        uloz_sazbu(prac, pamet)
                     p.dopln_mista()
                     break
                 except NevejdeSe as e:
@@ -4324,7 +4837,7 @@ def spust(odt, pdf, tex_dir=False, nastaveni=None, hlas=print, kresby=None):
             try:
                 shutil.copyfile(Path(prac, 'dokument.pdf'), pdf)
             except OSError as e:
-                raise Chyba(_t('PDF nelze uložit do %s: %s') % (pdf, e))
+                raise Chyba(_t('PDF nejde uložit do %s. Nejspíš je otevřené v jiném programu (Adobe Reader otevřený soubor zamyká), nebo se do složky nesmí zapisovat. Zavřete ho a převod spusťte znovu.') % pdf + '\n\n(%s)' % (e.strerror or e))
         finally:
             if ulozit:
                 cil = pdf.with_name(pdf.stem + '-latex')
@@ -4335,6 +4848,8 @@ def spust(odt, pdf, tex_dir=False, nastaveni=None, hlas=print, kresby=None):
                 if Path(prac, 'dokument.tex').exists():
                     (cil / _t('dokument.tex')).write_text(pro_cteni(Path(prac, 'dokument.tex').read_text('utf8')), 'utf8')
                 for f in pomoc:
+                    shutil.copy(str(f), str(cil))
+                for f in Path(prac).glob('*.[to]tf'):
                     shutil.copy(str(f), str(cil))
                 for f in Path(prac, 'obr').glob('*') if Path(prac, 'obr').exists() else []:
                     if f.suffix != '.svg':
@@ -4352,7 +4867,24 @@ SOUBORY = OrderedDict([      # balíček -> co z něj WriSet potřebuje
     ('fonts-lmodern', 'lmroman10-regular.otf')])
 
 
-def kontrola():
+def nalezene(kpse, soubory):
+    """Které soubory LaTeX má. Všechny najednou, ve Windows trvá každé spuštění znatelně; zbytek pro jistotu po jednom."""
+    def hledej(co):
+        try:
+            r = program([kpse] + co, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60).stdout.decode('utf8', 'replace')
+        except (OSError, subprocess.TimeoutExpired):
+            return set()
+        return {re.split(r'[\\/]', x.strip())[-1].lower() for x in r.splitlines() if x.strip()}
+    if not kpse:
+        return set()
+    je = hledej(soubory)
+    with ThreadPoolExecutor(4) as e:
+        for x in e.map(lambda f: hledej([f]), [f for f in soubory if f.lower() not in je]):
+            je |= x
+    return je
+
+
+def kontrola(hlas=lambda kolik, co: None):
     """Zjistí, co v systému chybí. Vrací (v pořádku, text)."""
     r, chybi = [], []
 
@@ -4361,14 +4893,23 @@ def kontrola():
         if not ok and balik and balik not in chybi:
             chybi.append(balik)
     r.append('WriSet %s, Python %d.%d' % ((VERZE,) + sys.version_info[:2]))
+    hlas(10, _t('Kontroluji LaTeX…'))
     lua, kpse, mik = shutil.which('lualatex'), najdi_kpse(), []
     stav(lua, _t('LuaLaTeX (sazba do PDF)') + (', MiKTeX' if miktex() else ''), 'texlive-luatex')
-    stav(shutil.which('rsvg-convert') or shutil.which('inkscape'), _t('převod obrázků SVG'), 'librsvg2-bin')
+    svg = shutil.which('rsvg-convert') or shutil.which('inkscape')
+    if WINDOWS and svg:
+        hlas(25, _t('Kontroluji převod obrázků SVG…'))
+        svg = svg if jde_spustit(svg) else None
+    stav(svg, _t('převod obrázků SVG') if svg else _t('převod obrázků SVG, kreseb a grafů; ostatní se vysází i bez něj'), None if registr_windows.store else 'librsvg2-bin')
+    if not svg and registr_windows.store:
+        r.append('            ' + rada_svg())
+    hlas(35, _t('Kontroluji balíčky LaTeXu…'))
+    maji = nalezene(kpse, [f if '.' in f else f + '.sty' for s in SOUBORY.values() for f in s.split()] + ['unicode-math.sty'])
     for balik, soub in SOUBORY.items():
         nen, navic = [], Jazyk.kod != 'cs' and 'czech' in balik     # české dělení slov jinde potřeba není
         for f in soub.split():
             f = f if '.' in f else f + '.sty'
-            if not kpse or not subprocess.run([kpse, f], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout.strip():
+            if f.lower() not in maji:
                 nen.append(f)
         if navic:
             if nen:
@@ -4378,20 +4919,36 @@ def kontrola():
             stav(not nen, _t('balíčky ') + (', '.join(nen) if nen else soub.replace(' ', ', ')), None)
         else:
             stav(not nen, balik + (' (%s)' % ', '.join(nen) if nen else ''), balik)
-    fc = shutil.which('fc-list')
-    pis = subprocess.run([fc, ':', 'family'], stdout=subprocess.PIPE).stdout.decode('utf8', 'replace') if fc else ''
-    stav('DejaVu Sans' in pis, _t('písmo DejaVu Sans (náhradní znaky)'), 'fonts-dejavu-core')
+    hlas(80, _t('Kontroluji písma…'))
+    fc = not WINDOWS and shutil.which('fc-list')
+    pis = program([fc, ':', 'family'], stdout=subprocess.PIPE).stdout.decode('utf8', 'replace') if fc else ''
+    if WINDOWS:                                            # DejaVu instaluje LibreOffice
+        pis = ' '.join(pisma_libreoffice())
+        if any(any(d.glob('LibertinusSerif-Regular.*')) for d in slozky_pisem()):
+            pis += ' Libertinus Serif'
+    if WINDOWS and 'DejaVu Sans' not in pis:
+        r.append(_t('volitelné  písmo DejaVu Sans (náhradní znaky) není nainstalované, stáhnete ho z dejavu-fonts.github.io'))
+    else:
+        stav('DejaVu Sans' in pis, _t('písmo DejaVu Sans (náhradní znaky)'), 'fonts-dejavu-core')
     if 'Libertinus Serif' not in pis:
         r.append(_t('volitelné  písmo Libertinus Serif není nainstalované, místo něj se použije Latin Modern'))
-    if not kpse or not subprocess.run([kpse, 'unicode-math.sty'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout.strip():
+    if 'unicode-math.sty' not in maji:
         r.append(_t('volitelné  balíček unicode-math chybí, je potřeba jen pro vzorce ve stylu LaTeX'))
     if mik:
         r += ['', _t('Doinstalujte v MiKTeX Console (Packages) nebo v terminálu:'), MIKTEX + ' '.join(mik)]
-    if chybi:
+    if chybi and WINDOWS:
+        baliky = [jmeno_miktex(f if '.' in f else f + '.sty') for b in chybi if b in SOUBORY for f in SOUBORY[b].split()] if lua else []
+        r += ['', _t('Doinstalujte v příkazovém řádku a potom restartujte LibreOffice:')] + list(OrderedDict.fromkeys(
+            prikaz_instalace(b) for b in chybi if prikaz_instalace(b).startswith('winget') and (b != 'texlive-luatex' or not lua)))
+        if baliky:
+            r.append((MIKTEX if miktex() else 'tlmgr install ') + ' '.join(OrderedDict.fromkeys(baliky)))
+        if not lua:
+            r.append(_t('Balíčky LaTeXu zkontrolujte znovu, až bude LaTeX nainstalovaný.'))
+    elif chybi:
         r += ['', _t('Doinstalujte v terminálu:'), 'sudo apt install ' + ' '.join(chybi)]
-    if not chybi and not mik:
+    if svg and not chybi and not mik:
         r += ['', _t('Vše potřebné je nainstalované.')]
-    return not chybi and not mik, '\n'.join(r)
+    return bool(svg) and not chybi and not mik, '\n'.join(r)
 
 
 def z_writeru(slozka):
@@ -4403,7 +4960,7 @@ def z_writeru(slozka):
     def zapis(jm, s):
         t = d / (jm + '.tmp')
         t.write_text(s, 'utf8')
-        t.replace(d / jm)
+        nahrad_soubor(t, d / jm)
 
     def stav(s):                                           # na prvním řádku hotová část v procentech
         zapis('stav.txt', '%d\n%s' % (round(Beh.podil * 100), s))
@@ -4420,7 +4977,7 @@ def z_writeru(slozka):
 
 
 def soubor_nastaveni():
-    return Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config') / 'wriset' / 'wriset.ini'
+    return slozka_nastaveni() / 'wriset' / 'wriset.ini'
 
 
 def uloz_nastaveni(nove):
@@ -4503,7 +5060,56 @@ def okno_nastaveni(co, soubor):
         f.write_text('CHYBA\n%s' % e, 'utf8')
 
 
+def citace_pro_makro(co, soubor):
+    """Spojení s formulářem citací; zadání i výsledek jsou v souboru, první řádek výsledku je OK nebo CHYBA."""
+    f = Path(soubor)
+    try:
+        r = 'OK\n' + wriset_citace.prikaz(co, f.read_text('utf8'), Jazyk.kod)
+    except OSError as e:
+        r = 'CHYBA\n%s' % e
+    except Exception as e:
+        r = _t('CHYBA\nNeočekávaná chyba nástroje: %r\n%s') % (e, '')
+    f.write_bytes(r.encode('utf8', 'replace'))
+
+
+def kontrola_pro_makro(cil):
+    """Kontrola s průběhem pro okno ve Writeru: CÍL.stav průběh, CÍL.zrus pokyn skončit, CÍL hotový výsledek."""
+    stav, zrus, nove = (Path(str(cil) + x) for x in ('.stav', '.zrus', '.nove'))
+
+    def hlas(kolik, co):
+        if zrus.exists():
+            raise KeyboardInterrupt
+        nove.write_text('%d\n%s' % (kolik, co), 'utf8')
+        nahrad_soubor(nove, stav)
+    ok = False
+    try:
+        try:
+            ok, t = kontrola(hlas)
+        except Exception as e:
+            t = _t('CHYBA\nNeočekávaná chyba nástroje: %r\n%s') % (e, '')
+            t = t.split('\n', 1)[1]
+        if not zrus.exists():
+            nove.write_text(('OK\n' if ok else 'CHYBA\n') + t, 'utf8')
+            nahrad_soubor(nove, cil)
+    except KeyboardInterrupt:
+        pass
+    for f in (stav, zrus, nove):
+        for _ in range(20):                                # makro ho může právě číst
+            try:
+                if f.exists():
+                    f.unlink()
+                break
+            except OSError:
+                time.sleep(0.1)
+    return ok
+
+
 def main():
+    if WINDOWS:
+        priprav_windows()
+        for v in (sys.stdout, sys.stderr):                 # konzole nemusí umět všechny znaky
+            if v is not None:
+                v.reconfigure(errors='replace')
     volba = [y for x, y in zip(sys.argv, sys.argv[1:]) if x in ('--jazyk', '--lang')] + [x.split('=', 1)[1] for x in sys.argv if x.startswith(('--jazyk=', '--lang='))]
     Jazyk.nastav(volba[-1] if volba else None)
     a = argparse.ArgumentParser(description=_t('Vysází dokument Writeru (.odt) LuaLaTeXem do PDF.'))
@@ -4514,18 +5120,21 @@ def main():
     a.add_argument('--otevrit', '--open', dest='otevrit', action='store_true', help=_t('po dokončení PDF otevřít'))
     a.add_argument('--z-writeru', help=argparse.SUPPRESS)
     a.add_argument('--okno-nastaveni', nargs=2, help=argparse.SUPPRESS)
+    a.add_argument('--citace', nargs=2, help=argparse.SUPPRESS)
     a.add_argument('--jazyk', '--lang', dest='jazyk', metavar='cs|en', help=_t('jazyk hlášení: cs nebo en (jinak podle systému)'))
     a.add_argument('--kontrola', '--check', dest='kontrola', nargs='?', const='-', metavar='FILE', help=_t('zkontrolovat, zda je nainstalováno vše potřebné'))
     n = a.parse_args()
     if n.kontrola:
-        ok, t = kontrola()
         if n.kontrola == '-':
+            ok, t = kontrola()
             print(t)
         else:
-            Path(n.kontrola).write_text(('OK\n' if ok else 'CHYBA\n') + t, 'utf8')
+            ok = kontrola_pro_makro(Path(n.kontrola))
         return None if ok else sys.exit(1)
     if n.okno_nastaveni:
         return okno_nastaveni(*n.okno_nastaveni)
+    if n.citace:
+        return citace_pro_makro(*n.citace)
     if n.z_writeru:
         return z_writeru(n.z_writeru)
     if not n.odt:
@@ -4535,7 +5144,9 @@ def main():
         print(spust(n.odt, pdf, n.tex, n.nastaveni))
     except Chyba as e:
         sys.exit(_t('CHYBA: %s') % e)
-    if n.otevrit and shutil.which('xdg-open'):
+    if n.otevrit and WINDOWS:
+        os.startfile(pdf)
+    elif n.otevrit and shutil.which('xdg-open'):
         subprocess.Popen(['xdg-open', pdf])
 
 

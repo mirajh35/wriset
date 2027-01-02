@@ -1,4 +1,4 @@
-# WriSet 4.0.1
+# WriSet 4.1
 
 *English: [README-en.md](README-en.md)*
 
@@ -6,16 +6,16 @@ Doplněk pro LibreOffice Writer. Jedním tlačítkem vysází otevřený dokumen
 
 Doplněk je česky a anglicky podle jazyka LibreOffice: v českém a slovenském prostředí česky, v ostatních anglicky.
 
-**Obsah:** [Rychlý start](#rychlý-start) · [Co umí](#co-wriset-umí) · [Matematika a kód LaTeX](#matematika-a-kód-latex-ve-writeru) · [Co upraví sám](#co-wriset-upraví-sám) · [Co neumí](#co-wriset-neumí) · [Hlášení po převodu](#hlášení-po-převodu) · [Nastavení](#nastavení) · [Vzorová šablona](#vzorová-šablona) · [Instalace](#instalace) · [Ruční úprava v LaTeXu](#ruční-úprava-v-latexu) · [Když něco nefunguje](#když-něco-nefunguje) · [Historie](#historie-verzí)
+**Obsah:** [Rychlý start](#rychlý-start) · [Co umí](#co-wriset-umí) · [Matematika a kód LaTeX](#matematika-a-kód-latex-ve-writeru) · [Citace](#citace-a-seznam-literatury) · [Co upraví sám](#co-wriset-upraví-sám) · [Co neumí](#co-wriset-neumí) · [Hlášení po převodu](#hlášení-po-převodu) · [Nastavení](#nastavení) · [Vzorová šablona](#vzorová-šablona) · [Instalace](#instalace) · [Ruční úprava v LaTeXu](#ruční-úprava-v-latexu) · [Když něco nefunguje](#když-něco-nefunguje) · [Historie](#historie-verzí)
 
 ## Rychlý start
 
 1. Uložte dokument.
-2. Klikněte na tlačítko **WriSet** (modrofialové **W**); zelené **Σ** vedle něj vkládá kód LaTeXu.
+2. Klikněte na tlačítko **WriSet** (ikona listu s nápisem **TeX** a **PDF**); zelené **Σ** vedle něj vkládá kód LaTeXu.
 3. Okno ukazuje průběh, tlačítkem **Zrušit** převod zastavíte.
 4. PDF vznikne vedle dokumentu jako `název-sazba.pdf`. V okně se vypíše, co zkontrolovat, tlačítkem **Otevřít PDF** (nebo Enter) ho otevřete.
 
-V nabídce **Nástroje → Přídavky** je pět příkazů:
+V nabídce **Nástroje → Přídavky** je sedm příkazů:
 
 | Příkaz | Co dělá |
 |---|---|
@@ -23,7 +23,10 @@ V nabídce **Nástroje → Přídavky** je pět příkazů:
 | WriSet: nastavení | otevře okno s nastavením |
 | WriSet: zkontrolovat instalaci | vypíše chybějící balíčky a příkaz k doinstalování |
 | WriSet: vložit kód LaTeX | vloží vzorec do textu (také tlačítko **LaTeX**); označenému textu dá styl LaTeX |
+| WriSet: vložit kód LaTeX ze schránky | vloží zkopírovaný kód jako čistý text a rovnou mu dá styl LaTeX; používejte místo Ctrl+V |
 | WriSet: odstavec je kód LaTeX | dá odstavci styl LaTeX, pro samostatné rovnice |
+| WriSet: vložit citaci | vybere zdroj a vloží na něj odkaz (také tlačítko **Citace**) |
+| WriSet: seznam literatury | vloží seznam citovaných zdrojů, nebo ho aktualizuje |
 
 **Hlavní zásada:** vzhled se bere ze stylů dokumentu (F11). Když má něco v PDF vypadat jinak, upravte styl ve Writeru.
 
@@ -149,6 +152,14 @@ Vzorce a kód LaTeXu se píší přímo do dokumentu jako obyčejný text. Že j
 | **LaTeX** | odstavcový | celý odstavec je kód: samostatná rovnice, schéma, tabulka |
 | **LaTeX preambule** | odstavcový | balíky a vlastní příkazy pro celý dokument; v PDF se nezobrazí (platí i anglický název **LaTeX preamble**) |
 
+### Vložení zkopírovaného kódu
+
+1. Zkopírujte kód, třeba z Overleafu, webu nebo chatu (**Ctrl+C**).
+2. Umístěte kurzor tam, kam má přijít.
+3. Zvolte **Nástroje → Přídavky → WriSet: vložit kód LaTeX ze schránky**.
+
+Kód se vloží jako čistý text a hned má styl LaTeX. Jeden řádek vložený do věty zůstane v ní, víc řádků nebo samostatná rovnice (`\[`, `\begin`) přijde do vlastních odstavců. Vložení vrátíte jedním **Ctrl+Z**.
+
 ### Vzorec uvnitř věty
 
 1. Umístěte kurzor tam, kde má vzorec být.
@@ -256,6 +267,9 @@ Hodí se i jednotlivé příkazy, například `\newpage` (nová strana) nebo `\v
 
 ### Na co si dát pozor
 
+- **Zkopírovaný kód vkládejte příkazem WriSet: vložit kód LaTeX ze schránky.** Ctrl+V vloží z webu, chatu nebo Wordu i formátování a odstavec tím přijde o styl LaTeX. Stejně poslouží Ctrl+Alt+Shift+V (vložit neformátovaný text) v odstavci, který už styl LaTeX má. Kód vložený přes Ctrl+V opravíte tak, že ho označíte a zvolíte **WriSet: odstavec je kód LaTeX**.
+- **Neviditelné znaky nevadí.** Zvláštní mezery, značky směru textu, slitky (ﬁ) a podobné znaky, které přijdou s textem z webu nebo PDF, WriSet z kódu odstraní nebo nahradí.
+- **Z celého souboru .tex** vložte jen část mezi `\begin{document}` a `\end{document}`. `\usepackage` a vlastní příkazy patří do odstavce **LaTeX preambule**; používá-li text `\maketitle`, také `\title`, `\author` a `\date`.
 - **Automatické opravy nevadí.** Uvozovky, pomlčky, tři tečky nebo ½, které Writer v kódu změnil, vrátí WriSet zpět.
 - **Znaky `% # & _` jsou v kódu příkazy.** Mají-li se vytisknout, pište `\%`, `\#`, `\&`, `\_`. V běžném textu Writeru je pište normálně.
 - **Formátování Writeru v kódu nic nedělá.** Tučně, barvu a velikost pište v LaTeXu (`\mathbf{A}`, `\textcolor{red}{x}`).
@@ -280,6 +294,28 @@ PDF nevznikne a WriSet ukáže kód s chybou, kapitolu a stranu, kde je, a důvo
 | sazba se zasekla | nekonečná smyčka v kódu |
 
 Když chybu nemůžete najít, dejte části kódu dočasně jiný styl a převod zopakujte.
+
+## Citace a seznam literatury
+
+Zdroje a seznam se formátují podle **ČSN ISO 690**.
+
+1. Umístěte kurzor za větu a zvolte **WriSet: vložit citaci**.
+2. Vyberte zdroj. Nový založíte tlačítkem **Nový zdroj…**, hotové načtete ze souboru BibTeXu tlačítkem **Načíst .bib…** (export ze Zotera, JabRefu nebo citace.com). Soubor si WriSet zapamatuje. Více zdrojů najednou vyberete s klávesou Ctrl.
+3. Můžete doplnit strany a zvolit vzhled citací. Klikněte na **Vložit**.
+4. Na konci práce umístěte kurzor tam, kam má přijít seznam, a zvolte **WriSet: seznam literatury**.
+
+| Vzhled | V textu | Seznam |
+|---|---|---|
+| čísla | [1], se stranou [1, s. 12] | v pořadí citování |
+| autor a rok | (Novák, 2020), se stranou (Novák, 2020, s. 12) | podle abecedy; stejný autor a rok se rozliší písmeny 2020a, 2020b |
+
+- Vzhled platí pro celý dokument a dá se kdykoli přepnout v obou oknech. Volba `citace` v [nastavení](#nastavení) ho může pro PDF změnit.
+- **Autoři** mají zvlášť příjmení a jméno, další řádek přidá tlačítko **Další autor**. Organizaci napište celou do prvního pole a jméno nechte prázdné. V seznamu je velkými písmeny příjmení (NOVÁK, Jan) nebo celá organizace. Od čtyř autorů se uvede první a et al.
+- Strany se ve Writeru zapisují za citaci: [1], s. 12. Do závorky je WriSet přesune v PDF, stejně jako spojí citace těsně za sebou: [1][2] → [1, 2].
+- Údaje jsou uložené v dokumentu jako běžné citace Writeru, soubor `.bib` ani WriSet k jeho otevření nejsou potřeba. Zdroj, který už nikde v textu necitujete, v dokumentu nezůstane.
+- Seznam je zamčený oddíl `WriSet-literatura`, protože se při každé změně sestaví znovu. Údaje opravujte v okně citací tlačítkem **Upravit…**, vzhled stylem odstavce **Literatura**. Po smazání nebo přesunutí citace seznam aktualizujte; v PDF je správně vždy.
+- Jazyk výrazů (s., vyd., Dostupné z) se řídí jazykem dokumentu: čeština, slovenština, jinak angličtina.
+- Citace a seznam vložené přímo Writerem (**Vložit → Obsah a rejstřík**) zůstanou v PDF tak, jak jsou.
 
 ## Co WriSet upraví sám
 
@@ -311,7 +347,7 @@ Tyto úpravy se projeví jen v PDF:
 | koncové poznámky | poznámky pod čarou | ano |
 | textové rámečky | v místě, kde jsou ukotvené; delší než strana jako běžný text | ano |
 | dvojité a prostorové ohraničení odstavce | jednoduchá čára | ano |
-| seznam literatury a uživatelský rejstřík | obyčejný text, čísla stran se nepřepočítají | ano |
+| seznam literatury vložený Writerem a uživatelský rejstřík | obyčejný text, čísla stran se nepřepočítají | ano |
 | sledované změny | jako přijaté | ano |
 | obtékání z obou stran, podle obrysu a obrázek za textem | z jedné strany, nebo samostatně | ne |
 | tabulátor v odstavci, který se před ním zalomil, a v odstavci na střed nebo vpravo | pevná mezera | ne |
@@ -321,7 +357,7 @@ Tyto úpravy se projeví jen v PDF:
 | obsah | vlastní vzhled, ne podle stylů Obsah 1–5 | ne |
 | otočený text | běžný text | ne |
 
-WriSet běží jen na Linuxu. Zalomení řádků a stránek se od Writeru vždy trochu liší.
+Zalomení řádků a stránek se od Writeru vždy trochu liší.
 
 ## Hlášení po převodu
 
@@ -363,13 +399,15 @@ Okno jde zvětšit a velikost si pamatuje. Tlačítko **Kopírovat výpis** ho v
 | Vynechal jsem prázdný nadpis | smažte ho ve Writeru, jinak se liší číslování |
 | Nadpis na konci tabulky nemá žádný obsah | doplňte obsah, nebo nadpis smažte |
 | Odkaz uvnitř dokumentu nemá cíl | cíl byl smazaný nebo přejmenovaný; odkaz ve Writeru opravte nebo odstraňte |
-| Obrázek je poškozený / Obrázek SVG se nepodařilo převést | vložte ho do dokumentu znovu |
+| Obrázek je poškozený / Obrázek SVG se nepodařilo převést / Obrázek SVG je po převodu prázdný | vložte ho do dokumentu znovu |
+| Obrázky SVG, kresby, grafy a vzorce z editoru Math v PDF chybí, není čím je převést | nainstalujte program na převod SVG (v Linuxu `librsvg2-bin`, ve Windows Inkscape) a převeďte dokument znovu |
+| Vložený kód nemá styl LaTeX | označte ho a zvolte **WriSet: odstavec je kód LaTeX** |
 | V souboru nastavení wriset.ini je chyba | překlep opravte, zatím platí výchozí hodnota |
 | Nadpis má jiné ohraničení než ostatní téže úrovně | nastavte ohraničení ve stylu nadpisu |
 
 ## Nastavení
 
-Nastavení otevřete přes **Nástroje → Přídavky → WriSet: nastavení**. V okně vyberte hodnoty a klikněte na **Uložit**. Písmo, velikost, řádkování a barvu můžete i napsat. Tlačítko **Výchozí hodnoty** vrátí původní nastavení. Změny platí od dalšího převodu. Uložené jsou v souboru `~/.config/wriset/wriset.ini`, který můžete upravit i v textovém editoru. V něm mají volby tyto názvy:
+Nastavení otevřete přes **Nástroje → Přídavky → WriSet: nastavení**. V okně vyberte hodnoty a klikněte na **Uložit**. Písmo, velikost, řádkování a barvu můžete i napsat. Tlačítko **Výchozí hodnoty** vrátí původní nastavení. Změny platí od dalšího převodu. Uložené jsou v souboru `~/.config/wriset/wriset.ini` (ve Windows `%APPDATA%\wriset\wriset.ini`), který můžete upravit i v textovém editoru. V něm mají volby tyto názvy:
 
 | Volba | Výchozí | Možnosti |
 |---|---|---|
@@ -384,6 +422,7 @@ Nastavení otevřete přes **Nástroje → Přídavky → WriSet: nastavení**. 
 | `presouvat_obrazky` | `ano` | `popisek`: přesouvat jen obrázky s popiskem; `ne`: všechny zůstanou přesně na svém místě |
 | `obtekani` | `ano` | `ne`: obrázky a rámečky budou vždy samostatně |
 | `barva_odkazu` | `1F3A93` | barva v zápisu HTML (`1F3A93` i `#1F3A93`), nebo `ne` |
+| `citace` | `dokument` | `cislo`: [1]; `autor`: (Novák, 2020); `dokument`: jak jsou zvolené v dokumentu |
 | `ulozit_tex` | `ne` | `ano` uloží i složku `název-sazba-latex` pro [ruční úpravu](#ruční-úprava-v-latexu) |
 
 Volbu, která v souboru chybí, můžete dopsat. V anglickém prostředí má nový soubor anglické názvy (`font`, `line_spacing`…, hodnoty `yes`/`no`); české i anglické platí vždy, ať je LibreOffice v kterémkoli jazyce. Na překlep WriSet upozorní a použije výchozí hodnotu. Vzhled jako z LaTeXu nastavíte takto:
@@ -436,9 +475,9 @@ Strana na šířku má vlastní styl záhlaví **Záhlaví na šířku**. Zará�
 ## Instalace
 
 ### Co je potřeba
-- Linux
-- LibreOffice 7.0 nebo novější
-- Python 3.8 nebo novější
+- Linux, nebo [Windows](#windows)
+- LibreOffice 7.0 nebo novější, ve Windows 7.1
+- Python 3.8 nebo novější (ve Windows je součástí LibreOffice)
 - TeX Live nebo MiKTeX s LuaLaTeXem
 
 Pro Debian, Ubuntu a Mint nainstaluje vše tento příkaz:
@@ -454,11 +493,25 @@ sudo apt install python3 texlive-luatex texlive-latex-recommended texlive-latex-
 | `texlive-latex-extra` | nadpisy, seznamy, tabulky, rámečky, odkazy |
 | `texlive-lang-czechslovak` | české a slovenské dělení slov |
 | `texlive-plain-generic` | přeškrtnutý text |
-| `librsvg2-bin` | převod SVG (stačí i Inkscape) |
+| `librsvg2-bin` | převod obrázků SVG, kreseb, grafů a vzorců z editoru Math (místo něj stačí i Inkscape); zbytek dokumentu se vysází i bez něj |
 | `fonts-lmodern` | písmo Latin Modern, poslední náhrada za chybějící písma |
 | `fonts-dejavu-core` | náhradní znaky |
 
 Pokud máte MiKTeX nebo TeX Live přímo z tug.org, balíčky `texlive-…` přes `apt` neinstalujte. Ostatní potřebujete.
+
+### Windows
+1. Nainstalujte LaTeX a převod obrázků SVG. V příkazovém řádku:
+
+   ```
+   winget install MiKTeX.MiKTeX
+   winget install Inkscape.Inkscape
+   ```
+
+   Nebo je stáhněte z [miktex.org](https://miktex.org/download) a [inkscape.org](https://inkscape.org/release/). Místo MiKTeXu stačí i TeX Live.
+2. V programu **MiKTeX Console** nainstalujte aktualizace (**Updates**) a v **Settings** zvolte, že se chybějící balíčky mají instalovat vždy (**Always**).
+3. Nainstalujte doplněk podle dalšího odstavce a spusťte **WriSet: zkontrolovat instalaci**. Vypíše příkaz pro balíčky, které ještě chybí.
+
+Python instalovat nemusíte, WriSet použije ten z LibreOffice. Písma Liberation a DejaVu se nainstalují spolu s LibreOffice. Inkscape je potřeba jen pro obrázky SVG, kresby, grafy a vzorce z editoru Math. Bez něj WriSet vysází všechno ostatní a napíše, které obrázky v PDF chybí. Nesmí být z Microsoft Storu, tu verzi Windows jiným programům spustit nedovolí; může ale zůstat vedle té z inkscape.org. První převod může trvat i několik minut, LaTeX při něm prochází nainstalovaná písma.
 
 ### Doplněk
 1. **Nástroje → Rozšíření… → Přidat**, vyberte `WriSet.oxt`. Starší verze se nahradí.
@@ -475,7 +528,7 @@ WriSet je nový název doplňku WriTeX (verze 1.2 až 3.10).
 
 ### Vlastní lišta s ikonami a textem
 
-Instalace přidá lištu se dvěma ikonami bez textu. Lištu se třemi tlačítky a popisky si vytvoříte takto (jednou, platí pro všechny dokumenty):
+Instalace přidá lištu se třemi ikonami bez textu. Lištu se třemi tlačítky a popisky si vytvoříte takto (jednou, platí pro všechny dokumenty):
 
 1. Otevřete **Nástroje → Přizpůsobit…**, kartu **Nástrojové lišty**.
 2. Vpravo nahoře u pole **Cíl** klikněte na tlačítko **☰** (nabídka s ozubeným kolem) a zvolte **Přidat…**. Lištu pojmenujte, třeba `WriSet`, a potvrďte.
@@ -486,6 +539,7 @@ Instalace přidá lištu se dvěma ikonami bez textu. Lištu se třemi tlačítk
    |---|---|---|
    | `Vysazet` | vysází dokument do PDF | WriSet |
    | `VlozLatex` | vloží kód do textu | InLineLaTeX |
+   | `VlozSchranku` | vloží zkopírovaný kód LaTeX | PasteLaTeX |
    | `OdstavecLatex` | odstavec je kód LaTeX | ParagraphLatex |
    | `Nastaveni` | otevře nastavení (nepovinné) | Nastavení |
 
@@ -494,6 +548,14 @@ Instalace přidá lištu se dvěma ikonami bez textu. Lištu se třemi tlačítk
 6. Znovu klikněte na **☰** a zvolte **Ikona a text**. Potvrďte **OK**.
 
 Ikony se přiřadí samy. Kdyby některá chyběla, vyberte ji přes **Změnit → Změnit ikonu…**. Původní lištu vypnete v **Zobrazit → Nástrojové lišty**, jmenuje se **Přídavek** a číslo. Lištu vytvořenou takto aktualizace WriSetu nesmaže.
+
+### Ikony v nabídce (Linux)
+
+Ikony na liště jsou vidět vždy. V nabídce **Nástroje → Přídavky** je LibreOffice v Linuxu obvykle neukazuje, stejně jako v ostatních nabídkách, protože se řídí prostředím systému. Zapnete je takto:
+
+1. **Nástroje → Možnosti → LibreOffice → Pokročilé → Otevřít expertní nastavení**.
+2. Vyhledejte `IconsInMen`. Hodnotu `IsSystemIconsInMenus` změňte na *false* a `ShowIconsInMenues` na *true*.
+3. Potvrďte a restartujte LibreOffice.
 
 ### Písma
 Chybějící písmo se nahradí písmem Libertinus Serif, a pokud není ani to, písmem Latin Modern. U neproporcionálního písma je náhradou Latin Modern Mono.
@@ -527,7 +589,7 @@ Obrázek 1: Zapojení
 
 ## Použití z terminálu
 
-Soubory `wriset.py`, `wriset.lua`, `wriset-prikazy.tex` a `wriset-en.json` jsou uvnitř `WriSet.oxt` ve složce `python` a musí zůstat vedle sebe. OXT je obyčejný archiv ZIP.
+Soubory `wriset.py`, `wriset_citace.py`, `wriset.lua`, `wriset-prikazy.tex` a `wriset-en.json` jsou uvnitř `WriSet.oxt` ve složce `python` a musí zůstat vedle sebe. OXT je obyčejný archiv ZIP.
 
 ```bash
 python3 wriset.py dokument.odt
@@ -542,15 +604,19 @@ python3 wriset.py dokument.odt
 | `--kontrola` | zkontrolovat instalaci |
 | `--jazyk cs` | jazyk hlášení, `cs` nebo `en`; jinak podle systému |
 
+Ve Windows místo `python3` napište `"C:\Program Files\LibreOffice\program\python.exe"`.
+
 V angličtině se výsledek jmenuje `název-typeset.pdf`, složka se zdrojovým kódem `název-typeset-latex` a v ní `document.tex`.
 
 ## Když něco nefunguje
 
 - **Tlačítko není vidět:** zapněte ho v **Zobrazit → Nástrojové lišty**, nebo použijte nabídku Nástroje → Přídavky.
-- **První převod trvá dlouho:** LuaLaTeX prochází nainstalovaná písma. Příště bude rychlejší.
+- **První převod trvá dlouho:** LuaLaTeX prochází nainstalovaná písma. Příště bude rychlejší. WriSet si také pamatuje čísla stran, obsah a ve Windows i převedené obrázky SVG, takže opakovaný převod téhož dokumentu trvá zhruba poloviční dobu. Uložené jsou v `~/.cache/wriset` (ve Windows `%LOCALAPPDATA%\wriset`), po měsíci bez použití se smažou a složku můžete kdykoli smazat i sami.
 - **Převod skončí chybou:** spusťte kontrolu instalace. Pokud je vše v pořádku, opište text chyby a najděte místo v dokumentu, které ji způsobuje.
 - **PDF se liší od Writeru:** projděte hlášení a kapitolu [Co WriSet neumí](#co-wriset-neumí).
-- **Písmo se nepoužilo:** název v nastavení musí být stejný jako ve Writeru. Po instalaci písma spusťte `fc-cache -f`.
+- **Písmo se nepoužilo:** název v nastavení musí být stejný jako ve Writeru. Po instalaci písma spusťte `fc-cache -f` (ve Windows `luaotfload-tool --update`).
+- **Windows: PDF nejde přepsat:** Adobe Reader otevřený soubor zamyká. WriSet to pozná hned na začátku; zavřete PDF a zvolte **Zkusit znovu**.
+- **Windows: převod se nespustil:** Python je volitelná součást LibreOffice. Spusťte jeho instalaci znovu, zvolte **Změnit** a přidejte ho.
 
 ## Licence
 
@@ -558,6 +624,7 @@ Copyright © 2026 mirajh. WriSet je svobodný software pod licencí [GNU General
 
 ## Historie verzí
 
+- **4.1** citace a seznam literatury podle ČSN ISO 690, zdroje z formuláře nebo ze souboru `.bib`; WriSet běží i ve Windows; rychlejší opakovaný převod a převod obrázků SVG v Inkscapu; řádky ukončené Shift+Enter jsou v odstavci na střed a doprava správně zarovnané; Shift+Enter zalomí i nadpis, v obsahu a záhlaví je místo něj mezera; nový příkaz vloží kód LaTeX ze schránky bez cizího formátování a neviditelné znaky v kódu už nevadí; v kódu LaTeX fungují seznamy `enumerate` a `itemize` a zápis uvozovek a pomlček ` ``…'' `, `--`; obrázky SVG s chybně zapsaným ořezem nezmizí a prázdný obrázek SVG se ohlásí; bez Inkscapu a `rsvg-convert` se vysází aspoň zbytek dokumentu; otevřené PDF se pozná ještě před převodem; nová ikona WriSetu
 - **4.0.1** nastavení se vybírá v přehledném okně; dřív se otevíralo v textovém editoru systému, což někde nefungovalo
 - **4.0** doplněk je česky a anglicky podle jazyka LibreOffice; nastavení přijímá i anglické názvy voleb; nezlomitelné mezery po předložkách a v datech jen v českém a slovenském textu; dělení slov u dokumentů ve francouzštině, španělštině, italštině a dalších jazycích; styl s balíky se může jmenovat i LaTeX preamble
 - **3.11** nový název WriSet (dříve WriTeX), převod se nemění; nastavení a velikost okna se z WriTeXu převezmou; návod i v angličtině

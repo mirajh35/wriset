@@ -28,10 +28,72 @@ Function Txt(sCesky As String, sAnglicky As String) As String
 Nic:
 End Function
 
+Function JeWindows() As Boolean
+  JeWindows = (GetPathSeparator() = &quot;\&quot;)
+End Function
+
+Function Docasny(sDruh As String) As String
+  &apos; Jmeno docasneho souboru nebo slozky
+  Dim s As String
+  Randomize
+  s = &quot;/tmp/&quot;
+  If JeWindows() Then
+    s = Environ(&quot;TEMP&quot;) &amp; &quot;\&quot;
+    If s = &quot;\&quot; Then s = ConvertFromURL(CreateUnoService(&quot;com.sun.star.util.PathSubstitution&quot;).substituteVariables(&quot;$(temp)&quot;, True)) &amp; &quot;\&quot;
+  End If
+  Docasny = s &amp; &quot;wriset-&quot; &amp; sDruh &amp; &quot;-&quot; &amp; Format(Now(), &quot;YYYYMMDDHHMMSS&quot;) &amp; &quot;-&quot; &amp; CStr(Int(Rnd() * 100000))
+End Function
+
+Sub Prevodnik(sVolby As String, bCekat As Boolean)
+  &apos; Spusti wriset.py. V Linuxu Python ze systemu, ve Windows ten, ktery je soucasti LibreOffice
+  Dim oKde As Object, oWsh As Object, sPrikaz As String, sPython As String
+  oKde = GetDefaultContext().getValueByName(&quot;/singletons/com.sun.star.deployment.PackageInformationProvider&quot;)
+  sPrikaz = &quot;&quot;&quot;&quot; &amp; ConvertFromURL(oKde.getPackageLocation(cID) &amp; &quot;/python/wriset.py&quot;) &amp; &quot;&quot;&quot; --jazyk &quot; &amp; Txt(&quot;cs&quot;, &quot;en&quot;) &amp; &quot; &quot; &amp; sVolby
+  If Not JeWindows() Then
+    Shell(&quot;/usr/bin/env&quot;, 0, &quot;-u PYTHONHOME -u PYTHONPATH -u LD_LIBRARY_PATH python3 &quot; &amp; sPrikaz, bCekat)
+    Exit Sub
+  End If
+  sPython = PythonWindows()
+  If sPython = &quot;&quot; Then sPython = &quot;py.exe&quot;
+  sPrikaz = &quot;&quot;&quot;&quot; &amp; sPython &amp; &quot;&quot;&quot; &quot; &amp; sPrikaz
+  On Error GoTo Jinak
+  &apos; Shell by po celou dobu prevodu ukazoval cerne okno konzole, WScript.Shell ho umi skryt
+  oWsh = CreateUnoService(&quot;com.sun.star.bridge.oleautomation.Factory&quot;).createInstance(&quot;WScript.Shell&quot;)
+  oWsh.Run(sPrikaz, 0, bCekat)
+  Exit Sub
+Jinak:
+  Resume Zaloha
+Zaloha:
+  On Error GoTo Nic                          &apos; chybejici vysledek ohlasi volajici
+  Shell(sPrikaz, 2, &quot;&quot;, bCekat)
+Nic:
+End Sub
+
+Function PythonWindows() As String
+  Dim s As String
+  s = ConvertFromURL(CreateUnoService(&quot;com.sun.star.util.PathSubstitution&quot;).substituteVariables(&quot;$(prog)&quot;, True)) &amp; &quot;\python.exe&quot;
+  If FileExists(s) Then PythonWindows = s
+End Function
+
+Function BezPythonu() As String
+  If JeWindows() Then
+    BezPythonu = Txt(&quot;Python je součástí LibreOffice. Pokud chybí, spusťte znovu instalaci LibreOffice, zvolte Změnit a přidejte součást Python.&quot;, &quot;Python is a part of LibreOffice. If it is missing, run the LibreOffice installer again, choose Modify and add the Python component.&quot;)
+  Else
+    BezPythonu = Txt(&quot;Nejspíš chybí Python, nainstalujte ho:&quot;, &quot;Python is probably missing, install it:&quot;) &amp; Chr(10) &amp; &quot;sudo apt install python3&quot;
+  End If
+End Function
+
+Function PrectiStav(sCesta As String) As String
+  &apos; Prevodnik muze soubor prave prepisovat, ve Windows pak cteni selze
+  On Error GoTo Nic
+  PrectiStav = Precti(sCesta)
+Nic:
+End Function
+
 Sub Vysazet()
-  Dim oDoc As Object, oStav As Object, oKde As Object
-  Dim sDir As String, sPdf As String, sVys As String, sText As String, sSkript As String
-  Dim i As Long, nKrok As Long, bVse As Boolean, bKonec As Boolean
+  Dim oDoc As Object, oStav As Object
+  Dim sDir As String, sPdf As String, sVys As String, sText As String
+  Dim i As Long, nKrok As Long, nNejdele As Long, bVse As Boolean, bKonec As Boolean
   Dim oOkno As Object, oPosl As Object
   Dim aArg(0) As New com.sun.star.beans.PropertyValue
 
@@ -52,21 +114,20 @@ Sub Vysazet()
   sPdf = ZmenPriponu(oDoc.getURL())
   If FileExists(sPdf) Then
     If MsgBox(Txt(&quot;PDF už existuje. Přepsat?&quot;, &quot;The PDF already exists. Overwrite it?&quot;) &amp; Chr(10) &amp; Chr(10) &amp; ConvertFromURL(sPdf), 4 + 32, &quot;WriSet&quot;) &lt;&gt; 6 Then Exit Sub
+    Do While Not JdeZapsat(sPdf)               &apos; 5 = Zkusit znovu a Zrusit, 4 = Zkusit znovu
+      If MsgBox(Txt(&quot;PDF nejde přepsat, nejspíš je otevřené v jiném programu. Zavřete ho a zkuste to znovu.&quot;, &quot;The PDF cannot be overwritten; it is probably open in another program. Close it and try again.&quot;) &amp; Chr(10) &amp; Chr(10) &amp; ConvertFromURL(sPdf), 5 + 48, &quot;WriSet&quot;) &lt;&gt; 4 Then Exit Sub
+    Loop
   End If
 
-  ' pracovni slozka s jednoduchou cestou, bez mezer a diakritiky
-  Randomize
-  sDir = &quot;/tmp/wriset-writer-&quot; &amp; Format(Now(), &quot;YYYYMMDDHHMMSS&quot;) &amp; &quot;-&quot; &amp; CStr(Int(Rnd() * 100000))
+  sDir = Docasny(&quot;writer&quot;)
   MkDir sDir
   aArg(0).Name = &quot;FilterName&quot;
   aArg(0).Value = &quot;writer8&quot;
-  oDoc.storeToURL(ConvertToURL(sDir &amp; &quot;/dokument.odt&quot;), aArg())
+  oDoc.storeToURL(ConvertToURL(sDir &amp; GetPathSeparator() &amp; &quot;dokument.odt&quot;), aArg())
   Kresby(oDoc, sDir)
-  Zapis(sDir &amp; &quot;/uloha.txt&quot;, sDir &amp; &quot;/dokument.odt&quot; &amp; Chr(10) &amp; ConvertFromURL(sPdf) &amp; Chr(10))
+  Zapis(sDir &amp; GetPathSeparator() &amp; &quot;uloha.txt&quot;, sDir &amp; GetPathSeparator() &amp; &quot;dokument.odt&quot; &amp; Chr(10) &amp; ConvertFromURL(sPdf) &amp; Chr(10))
 
-  oKde = GetDefaultContext().getValueByName(&quot;/singletons/com.sun.star.deployment.PackageInformationProvider&quot;)
-  sSkript = ConvertFromURL(oKde.getPackageLocation(cID) &amp; &quot;/python/wriset.py&quot;)
-  Shell(&quot;/usr/bin/env&quot;, 0, &quot;-u PYTHONHOME -u PYTHONPATH -u LD_LIBRARY_PATH python3 &quot;&quot;&quot; &amp; sSkript &amp; &quot;&quot;&quot; --jazyk &quot; &amp; Txt(&quot;cs&quot;, &quot;en&quot;) &amp; &quot; --z-writeru &quot; &amp; sDir, False)
+  Prevodnik(&quot;--z-writeru &quot;&quot;&quot; &amp; sDir &amp; &quot;&quot;&quot;&quot;, False)
 
   nWxBezi = CDbl(Now())
   bWxZrus = False
@@ -76,8 +137,10 @@ Sub Vysazet()
     oStav = oDoc.getCurrentController().getStatusIndicator()
     oStav.start(Txt(&quot;WriSet: spouštím...&quot;, &quot;WriSet: starting...&quot;), 100)
   End If
-  sVys = sDir &amp; &quot;/vysledek.txt&quot;
+  sVys = sDir &amp; GetPathSeparator() &amp; &quot;vysledek.txt&quot;
   nKrok = 0
+  nNejdele = 80                              &apos; 20 s na spusteni Pythonu, ve Windows poprve i minuta
+  If JeWindows() Then nNejdele = 240
   bVse = False
   bKonec = False
   Do While (Not bVse) And (nKrok &lt; 3600)       &apos; nejvyse 15 minut
@@ -85,18 +148,18 @@ Sub Vysazet()
     nKrok = nKrok + 1
     If bWxZrus And Not bKonec Then
       bKonec = True
-      Zapis(sDir &amp; &quot;/zrus.txt&quot;, &quot;zrus&quot;)
+      Zapis(sDir &amp; GetPathSeparator() &amp; &quot;zrus.txt&quot;, &quot;zrus&quot;)
       Ukaz(oOkno, oStav, -1, Txt(&quot;Ruším převod...&quot;, &quot;Cancelling...&quot;))
     End If
     If FileExists(sVys) Then
       bVse = True
-    ElseIf FileExists(sDir &amp; &quot;/stav.txt&quot;) Then
+    ElseIf FileExists(sDir &amp; GetPathSeparator() &amp; &quot;stav.txt&quot;) Then
       If Not bKonec Then
-        sText = Precti(sDir &amp; &quot;/stav.txt&quot;)
+        sText = PrectiStav(sDir &amp; GetPathSeparator() &amp; &quot;stav.txt&quot;)
         i = InStr(sText, Chr(10))
         If i &gt; 0 Then Ukaz(oOkno, oStav, Val(Left(sText, i - 1)), Mid(sText, i + 1))
       End If
-    ElseIf nKrok &gt; 80 Then
+    ElseIf nKrok &gt; nNejdele Then
       nKrok = 3600
     End If
   Loop
@@ -104,8 +167,8 @@ Sub Vysazet()
   nWxBezi = 0
 
   If Not bVse Then
-    Zapis(sDir &amp; &quot;/zrus.txt&quot;, &quot;zrus&quot;)          &apos; at nezustane bezet na pozadi
-    MsgBox Txt(&quot;Převod se nespustil nebo trval příliš dlouho.&quot;, &quot;The conversion did not start or took too long.&quot;) &amp; Chr(10) &amp; Txt(&quot;Ověřte, že máte nainstalovaný program python3.&quot;, &quot;Check that python3 is installed.&quot;), 16, &quot;WriSet&quot;
+    Zapis(sDir &amp; GetPathSeparator() &amp; &quot;zrus.txt&quot;, &quot;zrus&quot;)          &apos; at nezustane bezet na pozadi
+    MsgBox Txt(&quot;Převod se nespustil nebo trval příliš dlouho.&quot;, &quot;The conversion did not start or took too long.&quot;) &amp; Chr(10) &amp; BezPythonu(), 16, &quot;WriSet&quot;
     Exit Sub
   End If
   sText = Precti(sVys)
@@ -117,6 +180,19 @@ Sub Vysazet()
     Vypis(Txt(&quot;WriSet – převod se nepodařil&quot;, &quot;WriSet – conversion failed&quot;), Mid(sText, 7), False)
   End If
 End Sub
+
+Function JdeZapsat(sUrl As String) As Boolean
+  &apos; Otevre existujici soubor pro zapis a hned zavre, obsah se nezmeni. Ve Windows selze, kdyz ho drzi Adobe Reader.
+  Dim oSoubory As Object, oProud As Object
+  JdeZapsat = False
+  On Error Goto Nejde
+  oSoubory = CreateUnoService(&quot;com.sun.star.ucb.SimpleFileAccess&quot;)
+  oProud = oSoubory.openFileReadWrite(sUrl)
+  oProud.getOutputStream().closeOutput()
+  oProud.getInputStream().closeInput()
+  JdeZapsat = True
+Nejde:
+End Function
 
 Function Vypis(sTitulek As String, sText As String, bPdf As Boolean) As Boolean
   &apos; Vysledek v okne, ktere jde zvetsit a text v nem posouvat; vrati True, kdyz se ma otevrit PDF
@@ -250,10 +326,19 @@ Function WxSchranka_isDataFlavorSupported(aDruh As com.sun.star.datatransfer.Dat
 End Function
 
 Function SouborOkna() As String
+  SouborOkna = SlozkaNastaveni() &amp; GetPathSeparator() &amp; &quot;okno.txt&quot;
+End Function
+
+Function SlozkaNastaveni() As String
+  &apos; Stejnou slozku pocita slozka_nastaveni ve wriset.py
   Dim s As String
+  If JeWindows() Then
+    SlozkaNastaveni = Environ(&quot;APPDATA&quot;) &amp; &quot;\wriset&quot;
+    Exit Function
+  End If
   s = Environ(&quot;XDG_CONFIG_HOME&quot;)
   If s = &quot;&quot; Then s = Environ(&quot;HOME&quot;) &amp; &quot;/.config&quot;
-  SouborOkna = s &amp; &quot;/wriset/okno.txt&quot;
+  SlozkaNastaveni = s &amp; &quot;/wriset&quot;
 End Function
 
 Function Rozmer() As Variant
@@ -374,7 +459,7 @@ Sub Kresby(oDoc As Object, sDir As String)
     oT = oStr.getByIndex(i)
     If oT.supportsService(&quot;com.sun.star.text.TextEmbeddedObject&quot;) Then
       aP(0).Name = &quot;URL&quot;
-      aP(0).Value = ConvertToURL(sDir &amp; &quot;/objekt&quot; &amp; i &amp; &quot;.svg&quot;)
+      aP(0).Value = ConvertToURL(sDir &amp; GetPathSeparator() &amp; &quot;objekt&quot; &amp; i &amp; &quot;.svg&quot;)
       aP(1).Name = &quot;MimeType&quot;
       aP(1).Value = &quot;image/svg+xml&quot;
       oGraf.storeGraphic(oT.ReplacementGraphic, aP())
@@ -441,14 +526,14 @@ Pokracuj:
         oFiltr.setSourceDocument(oSkup)
       End If
       aP(0).Name = &quot;URL&quot;
-      aP(0).Value = ConvertToURL(sDir &amp; &quot;/kresba&quot; &amp; i &amp; &quot;.svg&quot;)
+      aP(0).Value = ConvertToURL(sDir &amp; GetPathSeparator() &amp; &quot;kresba&quot; &amp; i &amp; &quot;.svg&quot;)
       aP(1).Name = &quot;MediaType&quot;
       aP(1).Value = &quot;image/svg+xml&quot;
       If oFiltr.filter(aP()) Then sSeznam = sSeznam &amp; &quot;kresba&quot; &amp; i &amp; &quot;.svg&quot; &amp; Chr(9) &amp; Trim(sRadek) &amp; Chr(10)
     End If
   Next i
 Konec:
-  If sSeznam &lt;&gt; &quot;&quot; Then Zapis(sDir &amp; &quot;/kresby.txt&quot;, sSeznam)
+  If sSeznam &lt;&gt; &quot;&quot; Then Zapis(sDir &amp; GetPathSeparator() &amp; &quot;kresby.txt&quot;, sSeznam)
   Exit Sub
 Dalsi:
   Resume Pokracuj
@@ -488,7 +573,7 @@ Sub Nastaveni()
   oM = CreateUnoService(&quot;com.sun.star.awt.UnoControlDialogModel&quot;)
   oM.Title = Txt(&quot;WriSet – nastavení&quot;, &quot;WriSet – settings&quot;)
   oM.Width = 300
-  oM.Height = 306
+  oM.Height = 323
   oM.Moveable = True
   oM.Closeable = True
 
@@ -508,15 +593,16 @@ Sub Nastaveni()
   Volba(oM, nY, &quot;CheckBox&quot;, &quot;obtekani&quot;, Txt(&quot;Text obtéká obrázky a rámečky jako ve Writeru&quot;, &quot;Text wraps around images and frames as in Writer&quot;), Array())
   Skupina(oM, nY, Txt(&quot;Výsledek&quot;, &quot;Result&quot;))
   Volba(oM, nY, &quot;ComboBox&quot;, &quot;barva_odkazu&quot;, Txt(&quot;Barva odkazů (název nebo kód HTML)&quot;, &quot;Link colour (name or HTML code)&quot;), aBar)
+  Volba(oM, nY, &quot;ListBox&quot;, &quot;citace&quot;, Txt(&quot;Citace&quot;, &quot;Citations&quot;), Array(sDok, Txt(&quot;Číslo [1]&quot;, &quot;Number [1]&quot;), Txt(&quot;Autor a rok (Novák, 2020)&quot;, &quot;Author and year (Smith, 2020)&quot;)))
   Volba(oM, nY, &quot;CheckBox&quot;, &quot;ulozit_tex&quot;, Txt(&quot;Vedle PDF uložit i zdrojový kód LaTeXu&quot;, &quot;Save the LaTeX source code next to the PDF&quot;), Array())
 
-  Prvek(oM, &quot;Button&quot;, &quot;Vychozi&quot;, 8, 284, 84, 16)
+  Prvek(oM, &quot;Button&quot;, &quot;Vychozi&quot;, 8, 301, 84, 16)
   oM.Vychozi.Label = Txt(&quot;Výchozí hodnoty&quot;, &quot;Default values&quot;)
-  Prvek(oM, &quot;Button&quot;, &quot;Ulozit&quot;, 160, 284, 64, 16)
+  Prvek(oM, &quot;Button&quot;, &quot;Ulozit&quot;, 160, 301, 64, 16)
   oM.Ulozit.Label = Txt(&quot;Uložit&quot;, &quot;Save&quot;)
   oM.Ulozit.PushButtonType = 1
   oM.Ulozit.DefaultButton = True
-  Prvek(oM, &quot;Button&quot;, &quot;Zrusit&quot;, 228, 284, 64, 16)
+  Prvek(oM, &quot;Button&quot;, &quot;Zrusit&quot;, 228, 301, 64, 16)
   oM.Zrusit.Label = Txt(&quot;Zrušit&quot;, &quot;Cancel&quot;)
   oM.Zrusit.PushButtonType = 2
   oWxNast = oM
@@ -533,7 +619,7 @@ Sub Nastaveni()
       &quot;velikost=&quot; &amp; Pismo(&quot;velikost&quot;) &amp; Chr(10) &amp; &quot;radkovani=&quot; &amp; oM.radkovani.Text &amp; Chr(10) &amp; _
       &quot;odstavce=&quot; &amp; Vybrano(&quot;odstavce&quot;, &quot;dokument odsazeni mezera&quot;) &amp; Chr(10) &amp; &quot;deleni_slov=&quot; &amp; Vybrano(&quot;deleni_slov&quot;, &quot;ano dokument&quot;) &amp; Chr(10) &amp; _
       &quot;nezlomitelne_mezery=&quot; &amp; Zaskrtnuto(&quot;nezlomitelne_mezery&quot;) &amp; Chr(10) &amp; &quot;presouvat_obrazky=&quot; &amp; Vybrano(&quot;presouvat_obrazky&quot;, &quot;ano popisek ne&quot;) &amp; Chr(10) &amp; _
-      &quot;obtekani=&quot; &amp; Zaskrtnuto(&quot;obtekani&quot;) &amp; Chr(10) &amp; &quot;barva_odkazu=&quot; &amp; Barva(oM.barva_odkazu.Text) &amp; Chr(10) &amp; &quot;ulozit_tex=&quot; &amp; Zaskrtnuto(&quot;ulozit_tex&quot;)
+      &quot;obtekani=&quot; &amp; Zaskrtnuto(&quot;obtekani&quot;) &amp; Chr(10) &amp; &quot;barva_odkazu=&quot; &amp; Barva(oM.barva_odkazu.Text) &amp; Chr(10) &amp; &quot;citace=&quot; &amp; Vybrano(&quot;citace&quot;, &quot;dokument cislo autor&quot;) &amp; Chr(10) &amp; &quot;ulozit_tex=&quot; &amp; Zaskrtnuto(&quot;ulozit_tex&quot;)
     sChyby = NastaveniPrikaz(&quot;uloz&quot;, sNove)
     If Left(sChyby, 2) = &quot;OK&quot; Then Exit Do
     MsgBox Txt(&quot;Nastavení není uložené, opravte prosím:&quot;, &quot;The settings were not saved, please correct:&quot;) &amp; Chr(10) &amp; Chr(10) &amp; Mid(sChyby, 7), 48, &quot;WriSet&quot;
@@ -630,6 +716,8 @@ Sub VyplnNastaveni(sText As String)
           Vyber(s, &quot;ano dokument&quot;, v)
         Case &quot;presouvat_obrazky&quot;
           Vyber(s, &quot;ano popisek ne&quot;, v)
+        Case &quot;citace&quot;
+          Vyber(s, &quot;dokument cislo autor&quot;, v)
         Case &quot;barva_odkazu&quot;
           VyplnBarvu(v)
         Case &quot;nezlomitelne_mezery&quot;, &quot;obtekani&quot;, &quot;ulozit_tex&quot;
@@ -693,26 +781,50 @@ End Sub
 
 Function NastaveniPrikaz(sCo As String, sData As String) As String
   REM cti, uloz, obnov, vychozi: predava se v docasnem souboru; vysledek zacina OK nebo CHYBA
-  Dim oKde As Object, sSkript As String, sSoubor As String
-  Randomize
-  sSoubor = &quot;/tmp/wriset-nastaveni-&quot; &amp; Format(Now(), &quot;YYYYMMDDHHMMSS&quot;) &amp; &quot;-&quot; &amp; CStr(Int(Rnd() * 100000))
+  Dim sSoubor As String
+  sSoubor = Docasny(&quot;nastaveni&quot;)
   Zapis(sSoubor, sData)
-  oKde = GetDefaultContext().getValueByName(&quot;/singletons/com.sun.star.deployment.PackageInformationProvider&quot;)
-  sSkript = ConvertFromURL(oKde.getPackageLocation(cID) &amp; &quot;/python/wriset.py&quot;)
-  Shell(&quot;/usr/bin/env&quot;, 0, &quot;-u PYTHONHOME -u PYTHONPATH -u LD_LIBRARY_PATH python3 &quot;&quot;&quot; &amp; sSkript &amp; &quot;&quot;&quot; --jazyk &quot; &amp; Txt(&quot;cs&quot;, &quot;en&quot;) &amp; &quot; --okno-nastaveni &quot; &amp; sCo &amp; &quot; &quot; &amp; sSoubor, True)
+  Prevodnik(&quot;--okno-nastaveni &quot; &amp; sCo &amp; &quot; &quot;&quot;&quot; &amp; sSoubor &amp; &quot;&quot;&quot;&quot;, True)
   NastaveniPrikaz = Precti(sSoubor)
   Kill sSoubor
 End Function
 
 Sub Kontrola()
-  Dim oKde As Object, sSkript As String, sVys As String, sText As String
-  Randomize
-  sVys = &quot;/tmp/wriset-kontrola-&quot; &amp; Format(Now(), &quot;YYYYMMDDHHMMSS&quot;) &amp; &quot;-&quot; &amp; CStr(Int(Rnd() * 100000))
-  oKde = GetDefaultContext().getValueByName(&quot;/singletons/com.sun.star.deployment.PackageInformationProvider&quot;)
-  sSkript = ConvertFromURL(oKde.getPackageLocation(cID) &amp; &quot;/python/wriset.py&quot;)
-  Shell(&quot;/usr/bin/env&quot;, 0, &quot;-u PYTHONHOME -u PYTHONPATH -u LD_LIBRARY_PATH python3 &quot;&quot;&quot; &amp; sSkript &amp; &quot;&quot;&quot; --jazyk &quot; &amp; Txt(&quot;cs&quot;, &quot;en&quot;) &amp; &quot; --kontrola &quot; &amp; sVys, True)
+  Dim sVys As String, sText As String, oDoc As Object, oOkno As Object, oStav As Object, oPosl As Object, nKrok As Long, i As Long
+  If nWxBezi &gt; 0 And CDbl(Now()) - nWxBezi &lt; 0.012 Then
+    MsgBox Txt(&quot;WriSet právě pracuje. Počkejte, až skončí.&quot;, &quot;WriSet is busy. Wait until it finishes.&quot;), 48, &quot;WriSet&quot;
+    Exit Sub
+  End If
+  oDoc = ThisComponent
+  sVys = Docasny(&quot;kontrola&quot;)
+  nWxBezi = CDbl(Now())
+  bWxZrus = False
+  oOkno = Okno(oDoc, oPosl)
+  oStav = Nothing
+  If IsNull(oOkno) Then
+    oStav = oDoc.getCurrentController().getStatusIndicator()
+    oStav.start(&quot;WriSet&quot;, 100)
+  End If
+  Ukaz(oOkno, oStav, 1, Txt(&quot;Kontroluji instalaci...&quot;, &quot;Checking the installation...&quot;))
+  Prevodnik(&quot;--kontrola &quot;&quot;&quot; &amp; sVys &amp; &quot;&quot;&quot;&quot;, False)
+  nKrok = 0
+  Do While Not FileExists(sVys) And Not bWxZrus And nKrok &lt; 1200      &apos; nejvyse 5 minut
+    Wait 250
+    nKrok = nKrok + 1
+    If FileExists(sVys &amp; &quot;.stav&quot;) Then
+      sText = PrectiStav(sVys &amp; &quot;.stav&quot;)
+      i = InStr(sText, Chr(10))
+      If i &gt; 0 Then Ukaz(oOkno, oStav, Val(Left(sText, i - 1)), Mid(sText, i + 1))
+    ElseIf nKrok &gt; IIf(JeWindows(), 240, 80) Then
+      nKrok = 1200
+    End If
+  Loop
+  Zavri(oOkno, oStav)
+  nWxBezi = 0
+  If bWxZrus Or Not FileExists(sVys) Then Zapis(sVys &amp; &quot;.zrus&quot;, &quot;zrus&quot;)      &apos; at na pozadi skonci a uklidi po sobe
+  If bWxZrus Then Exit Sub
   If Not FileExists(sVys) Then
-    MsgBox Txt(&quot;Kontrola se nespustila. Nejspíš chybí Python, nainstalujte ho:&quot;, &quot;The check did not start. Python is probably missing, install it:&quot;) &amp; Chr(10) &amp; &quot;sudo apt install python3&quot;, 16, &quot;WriSet&quot;
+    MsgBox Txt(&quot;Kontrola se nespustila.&quot;, &quot;The check did not start.&quot;) &amp; Chr(10) &amp; BezPythonu(), 16, &quot;WriSet&quot;
     Exit Sub
   End If
   sText = Precti(sVys)
@@ -725,7 +837,7 @@ Sub Kontrola()
 End Sub
 
 Sub VlozLatex()
-  ' Oznaceny text dostane styl LaTeX, bez oznaceni se program zepta na kod
+  &apos; Oznaceny text dostane styl LaTeX, bez oznaceni se program zepta na kod
   Dim oDoc As Object, oVyber As Object, sKod As String, i As Long, bJe As Boolean
   oDoc = ThisComponent
   If IsNull(oDoc) Then Exit Sub
@@ -759,15 +871,100 @@ Sub VlozKod(oDoc As Object, sKod As String)
   oK.goLeft(Len(sKod), True)
   oK.CharStyleName = &quot;LaTeX&quot;
   oK.collapseToEnd()
-  oText.insertString(oK, &quot; &quot;, False)      ' mezera uz je bezny text
+  oText.insertString(oK, &quot; &quot;, False)      &apos; mezera uz je bezny text
   oK.goLeft(1, True)
   oK.setPropertyToDefault(&quot;CharStyleName&quot;)
   oK.collapseToEnd()
   oKurzor.gotoRange(oK, False)
 End Sub
 
+Function TextSchranky() As String
+  &apos; Jen cisty text ze schranky, bez formatovani
+  Dim oSchranka As Object, oObsah As Object, aDruhy As Variant, i As Long
+  TextSchranky = &quot;&quot;
+  On Error Goto Konec
+  oSchranka = CreateUnoService(&quot;com.sun.star.datatransfer.clipboard.SystemClipboard&quot;)
+  oObsah = oSchranka.getContents()
+  If IsNull(oObsah) Then Exit Function
+  aDruhy = oObsah.getTransferDataFlavors()
+  For i = LBound(aDruhy) To UBound(aDruhy)
+    If InStr(LCase(aDruhy(i).MimeType), &quot;text/plain;charset=utf-16&quot;) = 1 Then
+      TextSchranky = oObsah.getTransferData(aDruhy(i))
+      Exit Function
+    End If
+  Next i
+Konec:
+End Function
+
+Sub VlozSchranku()
+  &apos; Kod LaTeX ze schranky: jeden radek do vety jako styl znaku, jinak odstavce stylu LaTeX
+  Dim oDoc As Object, oKurzor As Object, oText As Object, oK As Object, oOdst As Object
+  Dim sKod As String, aRadky As Variant, i As Long, nOd As Long, nDo As Long, bRadek As Boolean, bLatex As Boolean
+  oDoc = ThisComponent
+  If IsNull(oDoc) Then Exit Sub
+  If Not oDoc.supportsService(&quot;com.sun.star.text.TextDocument&quot;) Then Exit Sub
+  sKod = TextSchranky()
+  sKod = Join(Split(sKod, Chr(13) &amp; Chr(10)), Chr(10))
+  sKod = Join(Split(sKod, Chr(13)), Chr(10))
+  aRadky = Split(sKod, Chr(10))
+  nOd = 0
+  nDo = UBound(aRadky)
+  Do While nOd &lt;= nDo
+    If Trim(aRadky(nOd)) &lt;&gt; &quot;&quot; Then Exit Do
+    nOd = nOd + 1
+  Loop
+  Do While nDo &gt;= nOd
+    If Trim(aRadky(nDo)) &lt;&gt; &quot;&quot; Then Exit Do
+    nDo = nDo - 1
+  Loop
+  If nOd &gt; nDo Then
+    MsgBox Txt(&quot;Ve schránce není žádný text. Nejdřív kód zkopírujte (Ctrl+C).&quot;, &quot;There is no text in the clipboard. Copy the code first (Ctrl+C).&quot;), 48, &quot;WriSet&quot;
+    Exit Sub
+  End If
+  oKurzor = oDoc.getCurrentController().getViewCursor()
+  oText = oKurzor.getText()
+  If IsNull(oText) Then Exit Sub
+  LatexStyl(oDoc, True)
+  LatexStyl(oDoc, False)
+  oDoc.getUndoManager().enterUndoContext(&quot;WriSet: LaTeX&quot;)
+  On Error Goto Chyba
+  oK = oText.createTextCursorByRange(oKurzor)
+  If Not oK.isCollapsed() Then oK.setString(&quot;&quot;)
+  oOdst = oText.createTextCursorByRange(oK)
+  oOdst.gotoStartOfParagraph(False)
+  oOdst.gotoEndOfParagraph(True)
+  bLatex = (Left(oOdst.ParaStyleName, 5) = &quot;LaTeX&quot;)
+  sKod = Trim(aRadky(nOd))
+  bRadek = (nOd = nDo) And Left(sKod, 2) &lt;&gt; &quot;\[&quot; And Left(sKod, 2) &lt;&gt; &quot;$$&quot; And Left(sKod, 6) &lt;&gt; &quot;\begin&quot;
+  If bRadek And Not bLatex And oOdst.getString() &lt;&gt; &quot;&quot; Then
+    oKurzor.gotoRange(oK, False)
+    VlozKod(oDoc, sKod)
+  Else
+    If Not bLatex Then
+      If oOdst.getString() &lt;&gt; &quot;&quot; Then
+        oK.gotoEndOfParagraph(False)
+        oText.insertControlCharacter(oK, com.sun.star.text.ControlCharacter.PARAGRAPH_BREAK, False)
+      End If
+      oK.ParaStyleName = &quot;LaTeX&quot;
+      oK.NumberingStyleName = &quot;&quot;
+      oK.setPropertyToDefault(&quot;CharStyleName&quot;)
+    End If
+    For i = nOd To nDo
+      oText.insertString(oK, aRadky(i), False)
+      If i &lt; nDo Then oText.insertControlCharacter(oK, com.sun.star.text.ControlCharacter.PARAGRAPH_BREAK, False)
+    Next i
+    oKurzor.gotoRange(oK, False)
+  End If
+  oDoc.getUndoManager().leaveUndoContext()
+  Exit Sub
+Chyba:
+  sKod = Error()
+  oDoc.getUndoManager().leaveUndoContext()
+  MsgBox Txt(&quot;Kód se nepodařilo vložit: &quot;, &quot;The code could not be inserted: &quot;) &amp; sKod, 48, &quot;WriSet&quot;
+End Sub
+
 Sub OdstavecLatex()
-  ' Odstavec s kurzorem nebo oznacene odstavce dostanou styl LaTeX
+  &apos; Odstavec s kurzorem nebo oznacene odstavce dostanou styl LaTeX
   Dim oDoc As Object, oVyber As Object, i As Long
   oDoc = ThisComponent
   If IsNull(oDoc) Then Exit Sub
@@ -778,11 +975,12 @@ Sub OdstavecLatex()
   If Not oVyber.supportsService(&quot;com.sun.star.text.TextRanges&quot;) Then Exit Sub
   For i = 0 To oVyber.getCount() - 1
     oVyber.getByIndex(i).ParaStyleName = &quot;LaTeX&quot;
+    oVyber.getByIndex(i).NumberingStyleName = &quot;&quot;      &apos; cislovani radku z webu
   Next i
 End Sub
 
 Sub LatexStyl(oDoc As Object, bZnak As Boolean)
-  ' Styl LaTeX se v dokumentu vytvori, pokud v nem jeste neni
+  &apos; Styl LaTeX se v dokumentu vytvori, pokud v nem jeste neni
   Dim oStyly As Object, oStyl As Object
   Dim aJazyk As New com.sun.star.lang.Locale
   If bZnak Then
@@ -797,7 +995,7 @@ Sub LatexStyl(oDoc As Object, bZnak As Boolean)
     oStyl = oDoc.createInstance(&quot;com.sun.star.style.ParagraphStyle&quot;)
   End If
   oStyly.insertByName(&quot;LaTeX&quot;, oStyl)
-  aJazyk.Language = &quot;zxx&quot;                 ' bez kontroly pravopisu
+  aJazyk.Language = &quot;zxx&quot;                 &apos; bez kontroly pravopisu
   oStyl.CharLocale = aJazyk
   oStyl.CharFontName = &quot;DejaVu Sans Mono&quot;
   oStyl.CharHeight = 10
@@ -818,7 +1016,11 @@ Sub Otevri(sUrl As String)
   Dim oSpust As Object
   On Error GoTo Nejde
   oSpust = CreateUnoService(&quot;com.sun.star.system.SystemShellExecute&quot;)
-  oSpust.execute(sUrl, &quot;&quot;, 0)
+  If JeWindows() Then
+    oSpust.execute(ConvertFromURL(sUrl), &quot;&quot;, 1)    &apos; adrese s %20 Windows nerozumi; 1 = chybu ohlasi WriSet
+  Else
+    oSpust.execute(sUrl, &quot;&quot;, 0)
+  End If
   Exit Sub
 Nejde:
   MsgBox Txt(&quot;Soubor se nepodařilo otevřít, najdete ho zde:&quot;, &quot;The file could not be opened, you will find it here:&quot;) &amp; Chr(10) &amp; ConvertFromURL(sUrl), 48, &quot;WriSet&quot;
@@ -867,6 +1069,8 @@ End Function
 Sub Uklid(sDir As String)
   Dim oSfa As Object
   oSfa = CreateUnoService(&quot;com.sun.star.ucb.SimpleFileAccess&quot;)
-  If Left(sDir, 19) = &quot;/tmp/wriset-writer-&quot; Then oSfa.kill(ConvertToURL(sDir))
+  On Error GoTo Nic                          &apos; ve Windows muze soubor jeste drzet antivir
+  If InStr(sDir, GetPathSeparator() &amp; &quot;wriset-writer-&quot;) &gt; 0 Then oSfa.kill(ConvertToURL(sDir))
+Nic:
 End Sub
 </script:module>

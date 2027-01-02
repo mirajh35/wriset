@@ -1,4 +1,4 @@
-# WriSet 4.0.1
+# WriSet 4.1
 
 *Česky: [navod.md](navod.md)*
 
@@ -6,16 +6,16 @@ An extension for LibreOffice Writer. One click typesets the open document with L
 
 The extension is in English and Czech. It follows the language of LibreOffice: Czech and Slovak LibreOffice get Czech, all others get English.
 
-**Contents:** [Quick start](#quick-start) · [What it can do](#what-wriset-can-do) · [Maths and LaTeX code](#maths-and-latex-code-in-writer) · [Automatic adjustments](#what-wriset-adjusts-by-itself) · [Limitations](#what-wriset-cannot-do) · [Report after conversion](#report-after-conversion) · [Settings](#settings) · [Templates](#templates) · [Installation](#installation) · [Manual editing in LaTeX](#manual-editing-in-latex) · [Command line](#using-the-command-line) · [Troubleshooting](#troubleshooting) · [History](#version-history)
+**Contents:** [Quick start](#quick-start) · [What it can do](#what-wriset-can-do) · [Maths and LaTeX code](#maths-and-latex-code-in-writer) · [Citations](#citations-and-references) · [Automatic adjustments](#what-wriset-adjusts-by-itself) · [Limitations](#what-wriset-cannot-do) · [Report after conversion](#report-after-conversion) · [Settings](#settings) · [Templates](#templates) · [Installation](#installation) · [Manual editing in LaTeX](#manual-editing-in-latex) · [Command line](#using-the-command-line) · [Troubleshooting](#troubleshooting) · [History](#version-history)
 
 ## Quick start
 
 1. Save the document.
-2. Click the **WriSet** button (blue and violet **W**). The green **Σ** next to it inserts LaTeX code.
+2. Click the **WriSet** button (page icon with **TeX** and **PDF**). The green **Σ** next to it inserts LaTeX code.
 3. A window shows the progress. **Cancel** stops the conversion.
 4. The PDF appears next to the document as `name-typeset.pdf`. The window lists what to check; **Open PDF** or Enter opens the result.
 
-There are five commands in **Tools → Add-Ons**:
+There are seven commands in **Tools → Add-Ons**:
 
 | Command | What it does |
 |---|---|
@@ -23,7 +23,10 @@ There are five commands in **Tools → Add-Ons**:
 | WriSet: settings | opens the settings window |
 | WriSet: check installation | lists missing packages and the command that installs them |
 | WriSet: insert LaTeX code | inserts a formula into the text (also the **LaTeX** button); selected text gets the LaTeX style |
+| WriSet: paste LaTeX code from clipboard | inserts copied code as plain text and gives it the LaTeX style; use it instead of Ctrl+V |
 | WriSet: paragraph is LaTeX code | gives the paragraph the LaTeX style, for displayed equations |
+| WriSet: insert citation | lets you choose a source and cites it in the text (also the **Citation** button) |
+| WriSet: list of references | inserts the list of cited sources, or updates it |
 
 **The main rule:** the appearance comes from the styles in the document (F11). If something should look different in the PDF, change the style in Writer.
 
@@ -149,6 +152,14 @@ Type formulas and LaTeX code straight into the document as ordinary text. WriSet
 | **LaTeX** | paragraph | the whole paragraph is code: a displayed equation, diagram or table |
 | **LaTeX preamble** | paragraph | packages and your own commands for the whole document; not shown in the PDF |
 
+### Pasting copied code
+
+1. Copy the code, for example from Overleaf, a web page or a chat (**Ctrl+C**).
+2. Place the cursor where it should go.
+3. Choose **Tools → Add-Ons → WriSet: paste LaTeX code from clipboard**.
+
+The code is inserted as plain text and has the LaTeX style straight away. One line pasted into a sentence stays in it; several lines or a displayed equation (`\[`, `\begin`) get their own paragraphs. A single **Ctrl+Z** undoes the insertion.
+
 ### A formula inside a sentence
 
 1. Put the cursor where the formula should be.
@@ -256,6 +267,9 @@ Single commands are useful too, for example `\newpage` (new page) or `\vspace{1c
 
 ### Things to watch out for
 
+- **Insert copied code with WriSet: paste LaTeX code from clipboard.** Ctrl+V also brings formatting from a web page, chat or Word, and the paragraph loses its LaTeX style. Ctrl+Alt+Shift+V (paste unformatted text) works too, in a paragraph that already has the LaTeX style. To repair code pasted with Ctrl+V, select it and choose **WriSet: paragraph is LaTeX code**.
+- **Invisible characters do no harm.** WriSet removes or replaces special spaces, text direction marks, ligatures (ﬁ) and similar characters that come with text from a web page or a PDF.
+- **From a complete .tex file**, paste only the part between `\begin{document}` and `\end{document}`. `\usepackage` and your own commands belong in a **LaTeX preamble** paragraph, and so do `\title`, `\author` and `\date` if the text uses `\maketitle`.
 - **AutoCorrect does no harm.** WriSet restores quotation marks, dashes, ellipses or ½ that Writer changed in the code.
 - **The characters `% # & _` are commands in code.** To print them, type `\%`, `\#`, `\&`, `\_`. In ordinary Writer text, type them normally.
 - **Writer formatting has no effect in code.** Set bold, colour and size in LaTeX (`\mathbf{A}`, `\textcolor{red}{x}`).
@@ -280,6 +294,28 @@ No PDF is created, and WriSet shows the faulty code, its chapter and page, and t
 | typesetting got stuck | an infinite loop in the code |
 
 If you cannot find the error, temporarily give parts of the code another style and repeat the conversion.
+
+## Citations and references
+
+Sources and the list are formatted according to **ISO 690**.
+
+1. Put the cursor after the sentence and choose **WriSet: insert citation**.
+2. Select a source. **New source…** creates one, **Load .bib…** reads sources from a BibTeX file (exported from Zotero, JabRef and others). WriSet remembers the file. Hold Ctrl to select several sources.
+3. You can add pages and choose the citation style. Click **Insert**.
+4. When you are done, put the cursor where the list belongs and choose **WriSet: list of references**.
+
+| Style | In the text | List |
+|---|---|---|
+| numbers | [1], with a page [1, p. 12] | in order of citation |
+| author and year | (Smith, 2020), with a page (Smith, 2020, p. 12) | alphabetical; the same author and year are told apart by letters: 2020a, 2020b |
+
+- The style applies to the whole document and can be switched at any time in both windows. The option `citations` in the [settings](#settings) can change it for the PDF.
+- **Authors** have separate fields for the surname and the first name; **Add author** adds another row. Write an organisation in the first field and leave the first name empty. In the list the surname (SMITH, John) or the whole organisation is in capitals. With four or more authors, the first one and et al. are given.
+- In Writer the pages stand after the citation: [1], p. 12. WriSet moves them into the brackets in the PDF and also joins citations that directly follow each other: [1][2] → [1, 2].
+- The data are stored in the document as ordinary Writer citations; neither the `.bib` file nor WriSet is needed to open it. A source that is no longer cited in the text does not stay in the document.
+- The list is a protected section named `WriSet-literatura`, because it is rebuilt after every change. Correct the data in the citation window with **Edit…** and the look with the paragraph style **References**. Update the list after you delete or move a citation; in the PDF it is always right.
+- The language of the terms (p., ed., Available from) follows the language of the document: Czech, Slovak, otherwise English.
+- Citations and a bibliography inserted by Writer itself (**Insert → Table of Contents and Index**) stay in the PDF as they are.
 
 ## What WriSet adjusts by itself
 
@@ -311,7 +347,7 @@ These adjustments appear only in the PDF:
 | endnotes | footnotes | yes |
 | text frames | placed where they are anchored; as ordinary text if longer than a page | yes |
 | double and 3D paragraph borders | a single line | yes |
-| bibliography and user-defined index | ordinary text, page numbers are not recalculated | yes |
+| bibliography inserted by Writer and user-defined index | ordinary text, page numbers are not recalculated | yes |
 | tracked changes | as if accepted | yes |
 | wrapping on both sides, along the contour, and images behind text | on one side, or on their own | no |
 | a tab in a paragraph that wrapped before it, and in a centred or right-aligned paragraph | a fixed space | no |
@@ -321,7 +357,7 @@ These adjustments appear only in the PDF:
 | table of contents | its own look, not from the styles Contents 1–5 | no |
 | rotated text | ordinary text | no |
 
-WriSet runs only on Linux. Line and page breaks always differ slightly from Writer.
+Line and page breaks always differ slightly from Writer.
 
 ## Report after conversion
 
@@ -363,13 +399,15 @@ The window can be enlarged and remembers its size. **Copy report** puts the text
 | An empty heading was left out | delete it in Writer, otherwise the numbering differs |
 | A heading at the end of a table has no content | add content or delete the heading |
 | An internal link has no target | the target was deleted or renamed; fix or remove the link in Writer |
-| An image is damaged / An SVG image could not be converted | insert it into the document again |
+| An image is damaged / An SVG image could not be converted / An SVG image is empty after conversion | insert it into the document again |
+| SVG images, drawings, charts and formulas from the Math editor are missing from the PDF; there is no program to convert them | install the SVG converter (`librsvg2-bin` on Linux, Inkscape on Windows) and convert the document again |
+| Pasted code does not have the LaTeX style | select it and choose **WriSet: paragraph is LaTeX code** |
 | There is an error in the settings file wriset.ini | fix the typo; the default value is used until then |
 | A heading has a different border from the others of its level | set the border in the heading style |
 
 ## Settings
 
-Open the settings with **Tools → Add-Ons → WriSet: settings**. Choose the values in the window and click **Save**. You can also type the font, size, line spacing and colour. **Default values** restores the original settings. Changes apply from the next conversion. They are stored in the file `~/.config/wriset/wriset.ini`, which you can also edit in a text editor. The options have these names there:
+Open the settings with **Tools → Add-Ons → WriSet: settings**. Choose the values in the window and click **Save**. You can also type the font, size, line spacing and colour. **Default values** restores the original settings. Changes apply from the next conversion. They are stored in the file `~/.config/wriset/wriset.ini` (on Windows `%APPDATA%\wriset\wriset.ini`), which you can also edit in a text editor. The options have these names there:
 
 | Option | Default | Values |
 |---|---|---|
@@ -384,6 +422,7 @@ Open the settings with **Tools → Add-Ons → WriSet: settings**. Choose the va
 | `move_images` | `yes` | `caption`: move only images with a caption; `no`: all stay exactly in place |
 | `text_wrap` | `yes` | `no`: images and frames always stand on their own |
 | `link_color` | `1F3A93` | an HTML colour (`1F3A93` or `#1F3A93`), or `no` |
+| `citations` | `document` | `number`: [1]; `author`: (Smith, 2020); `document`: as chosen in the document |
 | `save_tex` | `no` | `yes` also saves the folder `name-typeset-latex` for [manual editing](#manual-editing-in-latex) |
 
 You can add an option that is missing from the file. WriSet reports typos and uses the default value. A settings file with the Czech option names (`pismo`, `radkovani`…) works too, in any language of LibreOffice; to get a new English file, delete the old one and convert a document. For the look of LaTeX, use:
@@ -438,9 +477,9 @@ The same templates also exist in Czech: `WriSet-šablona.ott`, `WriSet-prázdná
 ## Installation
 
 ### Requirements
-- Linux
-- LibreOffice 7.0 or later
-- Python 3.8 or later
+- Linux, or [Windows](#windows)
+- LibreOffice 7.0 or later, on Windows 7.1
+- Python 3.8 or later (on Windows it is a part of LibreOffice)
 - TeX Live or MiKTeX with LuaLaTeX
 
 On Debian, Ubuntu and Mint this command installs everything:
@@ -455,11 +494,25 @@ sudo apt install python3 texlive-luatex texlive-latex-recommended texlive-latex-
 | `texlive-latex-recommended` | fonts, colours, fine line justification |
 | `texlive-latex-extra` | headings, lists, tables, boxes, links |
 | `texlive-plain-generic` | strikethrough text |
-| `librsvg2-bin` | SVG conversion (Inkscape will do too) |
+| `librsvg2-bin` | conversion of SVG images, drawings, charts and formulas from the Math editor (Inkscape will do too); the rest of the document is typeset without it |
 | `fonts-lmodern` | Latin Modern font, the last substitute for missing fonts |
 | `fonts-dejavu-core` | substitute characters |
 
 For a document in another language, also install its hyphenation rules, for example `texlive-lang-german`, `texlive-lang-french` or `texlive-lang-czechslovak`. If you have MiKTeX or TeX Live straight from tug.org, do not install the `texlive-…` packages with `apt`. You do need the others.
+
+### Windows
+1. Install LaTeX and the SVG converter. At the command prompt:
+
+   ```
+   winget install MiKTeX.MiKTeX
+   winget install Inkscape.Inkscape
+   ```
+
+   Or download them from [miktex.org](https://miktex.org/download) and [inkscape.org](https://inkscape.org/release/). TeX Live works too instead of MiKTeX.
+2. In **MiKTeX Console** install the updates (**Updates**), and in **Settings** choose to install missing packages **Always**.
+3. Install the extension as described below and run **WriSet: check installation**. It prints the command for packages that are still missing.
+
+You do not need to install Python, WriSet uses the one from LibreOffice. The Liberation and DejaVu fonts are installed together with LibreOffice. Inkscape is needed only for SVG images, drawings, charts and formulas from the Math editor. Without it, WriSet typesets everything else and tells you which images are missing from the PDF. It must not be the one from the Microsoft Store, which Windows does not let other programs start; it can stay next to the one from inkscape.org. The first conversion can take several minutes while LaTeX scans the installed fonts.
 
 ### The extension
 1. **Tools → Extensions… → Add**, select `WriSet.oxt`. An older version is replaced.
@@ -476,7 +529,7 @@ WriSet is the new name of the WriTeX extension (versions 1.2 to 3.10).
 
 ### Your own toolbar with icons and text
 
-The installation adds a toolbar with two icons without text. To create one with three buttons and labels (once, for all documents):
+The installation adds a toolbar with three icons without text. To create one with three buttons and labels (once, for all documents):
 
 1. Open **Tools → Customize…**, tab **Toolbars**.
 2. At the top right, next to **Target**, click the **☰** button (gear menu) and choose **Add…**. Name the toolbar, for example `WriSet`, and confirm.
@@ -487,6 +540,7 @@ The installation adds a toolbar with two icons without text. To create one with 
    |---|---|---|
    | `Vysazet` | typesets the document to PDF | WriSet |
    | `VlozLatex` | inserts code into the text | InLineLaTeX |
+   | `VlozSchranku` | inserts copied LaTeX code | PasteLaTeX |
    | `OdstavecLatex` | paragraph is LaTeX code | ParagraphLatex |
    | `Nastaveni` | opens the settings (optional) | Settings |
 
@@ -495,6 +549,14 @@ The installation adds a toolbar with two icons without text. To create one with 
 6. Click **☰** again and choose **Icon & Text**. Confirm with **OK**.
 
 The icons are assigned automatically. If one is missing, select it with **Modify → Change Icon…**. Switch off the original toolbar in **View → Toolbars**, where it is called **Add-On** and a number. Updates of WriSet do not delete a toolbar created this way.
+
+### Icons in the menu (Linux)
+
+The icons on the toolbar are always visible. In the menu **Tools → Add-Ons**, LibreOffice on Linux usually does not show them, as in its other menus, because it follows the desktop environment. To turn them on:
+
+1. **Tools → Options → LibreOffice → Advanced → Open Expert Configuration**.
+2. Search for `IconsInMen`. Set `IsSystemIconsInMenus` to *false* and `ShowIconsInMenues` to *true*.
+3. Confirm and restart LibreOffice.
 
 ### Fonts
 A missing font is replaced with Libertinus Serif, or with Latin Modern if that is not available either. The substitute for a monospaced font is Latin Modern Mono.
@@ -529,7 +591,7 @@ The names of the properties are Czech words (`velikost` size, `pismo` font, `zar
 
 ## Using the command line
 
-The files `wriset.py`, `wriset.lua`, `wriset-prikazy.tex` and `wriset-en.json` are inside `WriSet.oxt` in the `python` folder and must stay together. An OXT file is an ordinary ZIP archive.
+The files `wriset.py`, `wriset_citace.py`, `wriset.lua`, `wriset-prikazy.tex` and `wriset-en.json` are inside `WriSet.oxt` in the `python` folder and must stay together. An OXT file is an ordinary ZIP archive.
 
 ```bash
 python3 wriset.py document.odt
@@ -544,13 +606,17 @@ python3 wriset.py document.odt
 | `--check` | check the installation |
 | `--lang en` | language of messages, `en` or `cs`; otherwise from the system |
 
+On Windows, write `"C:\Program Files\LibreOffice\program\python.exe"` instead of `python3`.
+
 ## Troubleshooting
 
 - **The button is not visible:** switch it on in **View → Toolbars**, or use the menu Tools → Add-Ons.
-- **The first conversion takes long:** LuaLaTeX is scanning the installed fonts. The next one will be faster.
+- **The first conversion takes long:** LuaLaTeX is scanning the installed fonts. The next one will be faster. WriSet also remembers page numbers, the contents and, on Windows, converted SVG images, so converting the same document again takes about half the time. They are stored in `~/.cache/wriset` (on Windows `%LOCALAPPDATA%\wriset`), are deleted after a month without use, and you can delete the folder at any time.
 - **The conversion ends with an error:** run the installation check. If everything is in order, note the text of the error and find the place in the document that causes it.
 - **The PDF differs from Writer:** go through the report and the chapter [What WriSet cannot do](#what-wriset-cannot-do).
-- **A font was not used:** the name in the settings must be the same as in Writer. After installing a font, run `fc-cache -f`.
+- **A font was not used:** the name in the settings must be the same as in Writer. After installing a font, run `fc-cache -f` (on Windows `luaotfload-tool --update`).
+- **Windows: the PDF cannot be overwritten:** Adobe Reader locks an open file. WriSet finds out right at the start; close the PDF and choose **Retry**.
+- **Windows: the conversion did not start:** Python is an optional part of LibreOffice. Run its installer again, choose **Modify** and add it.
 
 ## License
 
@@ -558,6 +624,7 @@ Copyright © 2026 mirajh. WriSet is free software under the [GNU General Public 
 
 ## Version history
 
+- **4.1** citations and a list of references according to ISO 690, with sources from a form or a `.bib` file; WriSet also runs on Windows; faster repeated conversion and faster SVG conversion with Inkscape; lines ended with Shift+Enter are aligned correctly in centred and right-aligned paragraphs; Shift+Enter also breaks a heading, with a space in its place in the contents and header; a new command pastes LaTeX code from the clipboard without foreign formatting, and invisible characters in the code no longer matter; `enumerate` and `itemize` lists and the input of quotes and dashes as ` ``…'' `, `--` work in LaTeX code; SVG images with an incorrectly written clip no longer disappear, and an empty SVG image is reported; without Inkscape and `rsvg-convert` the rest of the document is still typeset; an open PDF is detected before the conversion; new WriSet icon
 - **4.0.1** the settings are chosen in a clear window; they used to open in the text editor of the system, which did not work everywhere
 - **4.0** the extension is in English and Czech and follows the language of LibreOffice; English option names in the settings (the Czech ones still work); non-breaking spaces after prepositions and in dates only in Czech and Slovak text; hyphenation for documents in French, Spanish, Italian and other languages; the style name LaTeX preamble
 - **3.11** new name WriSet (formerly WriTeX), the conversion is unchanged; settings and window size are taken over from WriTeX; guide in English

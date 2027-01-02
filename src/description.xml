@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <description xmlns="http://openoffice.org/extensions/description/2006" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:l="http://libreoffice.org/extensions/description/2011">
  <identifier value="cz.sazba.latex"/>
- <version value="4.0.1"/>
+ <version value="4.1"/>
  <display-name><name lang="en">WriSet – LaTeX typesetting from Writer</name><name lang="cs">WriSet – sazba LaTeXem z Writeru</name><name lang="sk">WriSet – sazba LaTeXem z Writeru</name></display-name>
  <publisher><name xlink:href="https://github.com/mirajh35/wriset" lang="en">mirajh</name></publisher>
  <platform value="all"/>

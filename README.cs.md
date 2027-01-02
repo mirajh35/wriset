@@ -13,12 +13,13 @@ Pište a formátujte ve Writeru jako obvykle. WriSet dokument vysází LuaLaTeXe
 - **Lepší sazbu:** zalomení řádků, dělení slov, vyrovnání písmen a slitky z LaTeXu
 - **Vlastní styly:** písma, nadpisy, barvy, záhlaví, formát stránek i číslování se berou ze stylů dokumentu
 - **Celý dokument:** tabulky, obrázky, kresby, grafy, seznamy, poznámky pod čarou, sloupce, obtékání, křížové odkazy, obsah i rejstřík
-- **LaTeX, když ho chcete:** vzorce a jakýkoli kód LaTeXu přímo v textu
+- **Citace:** zdroje z formuláře nebo ze souboru `.bib`, seznam literatury podle ČSN ISO 690
+- **LaTeX, když ho chcete:** vzorce a jakýkoli kód LaTeXu přímo v textu; kód zkopírovaný třeba z Overleafu vložíte jedním příkazem ze schránky
 - **Srozumitelná hlášení:** WriSet zkontroluje každou stranu a řekne, na co se podívat a kde to najít
 
 ## Instalace
 
-WriSet běží na **Linuxu** s LibreOffice 7.0 nebo novějším, Pythonem 3.8 nebo novějším a TeX Live nebo MiKTeXem.
+WriSet běží na **Linuxu** (LibreOffice 7.0 a Python 3.8 nebo novější) a ve **Windows** (LibreOffice 7.1 nebo novější). Potřebuje TeX Live nebo MiKTeX.
 
 1. V Debianu, Ubuntu a Mintu nainstalujte, co WriSet potřebuje:
 
@@ -26,11 +27,20 @@ WriSet běží na **Linuxu** s LibreOffice 7.0 nebo novějším, Pythonem 3.8 ne
    sudo apt install python3 texlive-luatex texlive-latex-recommended texlive-latex-extra texlive-plain-generic texlive-lang-czechslovak librsvg2-bin fonts-lmodern fonts-dejavu-core
    ```
 
+   Ve Windows nainstalujte v příkazovém řádku LaTeX a Inkscape. Python je součástí LibreOffice.
+
+   ```
+   winget install MiKTeX.MiKTeX
+   winget install Inkscape.Inkscape
+   ```
+
+   Inkscape je potřeba jen pro obrázky SVG, kresby, grafy a vzorce z editoru Math. Bez něj se vysází zbytek dokumentu a WriSet napíše, co chybí. Inkscape z Microsoft Storu s WriSetem nefunguje. Nastavení MiKTeXu popisuje [návod](docs/navod.md#windows).
+
 2. Stáhněte `WriSet.oxt` z [posledního vydání](../../releases/latest).
 3. V LibreOffice zvolte **Nástroje → Rozšíření… → Přidat**, vyberte soubor a restartujte LibreOffice.
 4. Spusťte **Nástroje → Přídavky → WriSet: zkontrolovat instalaci**.
 
-Potom otevřete uložený dokument a klikněte na modrofialové **W**.
+Potom otevřete uložený dokument a klikněte na ikonu listu s nápisem **TeX** a **PDF**.
 
 ## Šablony
 
@@ -43,7 +53,7 @@ Potom otevřete uložený dokument a klikněte na modrofialové **W**.
 
 ## Návod
 
-**[Podrobný návod](docs/navod.md)** popisuje vzorce, nastavení, hlášení, omezení i použití z terminálu.
+**[Podrobný návod](docs/navod.md)** popisuje vzorce, citace, nastavení, hlášení, omezení i použití z terminálu.
 
 Doplněk je česky a anglicky podle jazyka LibreOffice.
 

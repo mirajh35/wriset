@@ -1,0 +1,966 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE script:module PUBLIC "-//OpenOffice.org//DTD OfficeDocument 1.0//EN" "module.dtd">
+<script:module xmlns:script="http://openoffice.org/2000/script" script:name="Citace" script:language="StarBasic">REM  WriSet - citace a seznam literatury. Polozky formatuje python/wriset_citace.py
+REM  Copyright (C) 2026 mirajh
+REM  SPDX-License-Identifier: GPL-3.0-or-later
+REM
+REM  Zdroj je v makru text &quot;pole=hodnota&quot; na radcich, nazvy poli jako v ODF. V dokumentu je to bezna citace Writeru.
+Option Explicit
+
+Const cOddil = &quot;WriSet-literatura&quot;
+Const cTypy = &quot;article book booklet conference inbook incollection inproceedings journal manual mastersthesis misc phdthesis proceedings techreport unpublished email www custom1 custom2 custom3 custom4 custom5&quot;
+Const cNabidka = &quot;book article inproceedings incollection www mastersthesis phdthesis techreport proceedings misc&quot;
+Global oWxCit As Object          &apos; otevrene okno citaci
+Global oWxCitMod As Object       &apos; jeho model
+Global nWxCitAkce As Integer     &apos; stisknute tlacitko
+Const cMaxAut = 4                &apos; tolik osob ma ve formulari vlastni radek
+Const cMaxEd = 2
+Global oWxZdroj As Object        &apos; otevreny formular zdroje
+Global nWxZdrojAkce As Integer   &apos; 1 dalsi autor, 2 dalsi editor
+Global aWxZdroje As Variant      &apos; vsechny zdroje v nabidce
+Global aWxVidet As Variant       &apos; poradi zdroju, ktere prosly hledanim
+
+Sub VlozCitaci()
+  &apos; Nabidka zdroju z dokumentu a ze souboru .bib
+  Dim oDoc As Object, oD As Object, sBib As String, sChyba As String, aVyb As Variant, s As String, i As Long, n As Long
+  oDoc = ThisComponent
+  If Not JeText(oDoc) Then Exit Sub
+  If VSeznamu(oDoc) Then
+    MsgBox Txt(&quot;Kurzor je v seznamu literatury. Umístěte ho do textu, kam má citace přijít.&quot;, &quot;The cursor is in the list of references. Put it in the text where the citation belongs.&quot;), 48, &quot;WriSet&quot;
+    Exit Sub
+  End If
+  sBib = NactiCestuBib()
+  aWxZdroje = ZdrojeDokumentu(oDoc, sChyba)
+  If sChyba = &quot;&quot; And sBib &lt;&gt; &quot;&quot; Then aWxZdroje = Pripoj(aWxZdroje, CitaceZadost(&quot;bib&quot;, sBib, sChyba))
+  If sChyba &lt;&gt; &quot;&quot; Then MsgBox sChyba, 48, &quot;WriSet&quot;
+  oD = OknoCitaci(StylDokumentu(oDoc), sBib)
+  oWxCit = oD
+  NaplnZdroje()
+  Do
+    nWxCitAkce = 0
+    oD.execute()
+    aVyb = oD.getControl(&quot;Zdroje&quot;).getSelectedItemsPos()    &apos; z prvku; do modelu se vyber obcas neprenese
+    Select Case nWxCitAkce
+      Case 1                                 &apos; vlozit
+        If UBound(aVyb) &lt; 0 Then
+          MsgBox Txt(&quot;Vyberte zdroj ze seznamu, nebo založte nový.&quot;, &quot;Choose a source from the list, or create a new one.&quot;), 48, &quot;WriSet&quot;
+        Else
+          Exit Do
+        End If
+      Case 2                                 &apos; novy
+        s = UpravZdroj(&quot;bibliography-type=book&quot;)
+        If s &lt;&gt; &quot;&quot; Then
+          aWxZdroje = Pripoj(Array(NastavPole(s, &quot;identifier&quot;, NoveId())), aWxZdroje)
+          oWxCitMod.Hledat.Text = &quot;&quot;
+          NaplnZdroje()
+          oWxCitMod.Zdroje.SelectedItems = Array(0)
+        End If
+      Case 3                                 &apos; upravit
+        If UBound(aVyb) = 0 Then
+          i = aWxVidet(aVyb(0))
+          s = UpravZdroj(aWxZdroje(i))
+          If s &lt;&gt; &quot;&quot; Then
+            If Pole(aWxZdroje(i), &quot;vdokumentu&quot;) = &quot;1&quot; Then ZmenZdroj(oDoc, Pole(s, &quot;identifier&quot;), s)
+            aWxZdroje(i) = s
+            NaplnZdroje()
+          End If
+        Else
+          MsgBox Txt(&quot;Vyberte jeden zdroj.&quot;, &quot;Choose one source.&quot;), 48, &quot;WriSet&quot;
+        End If
+      Case 4                                 &apos; .bib
+        s = VyberBib()
+        If s &lt;&gt; &quot;&quot; Then
+          sChyba = &quot;&quot;
+          aVyb = CitaceZadost(&quot;bib&quot;, s, sChyba)
+          If sChyba &lt;&gt; &quot;&quot; Then
+            MsgBox sChyba, 48, &quot;WriSet&quot;
+          ElseIf UBound(aVyb) &lt; 0 Then
+            MsgBox Txt(&quot;V souboru jsem nenašel žádný zdroj.&quot;, &quot;No source was found in the file.&quot;), 48, &quot;WriSet&quot;
+          Else
+            aWxZdroje = Pripoj(aWxZdroje, aVyb)
+            UlozCestuBib(s)
+            oWxCitMod.Soubor.Label = JmenoSouboru(s)
+            oWxCitMod.Hledat.Text = &quot;&quot;
+            NaplnZdroje()
+          End If
+        End If
+      Case Else
+        Exit Do
+    End Select
+  Loop
+  If nWxCitAkce = 1 Then
+    n = UBound(aVyb)
+    Dim aZ() As String
+    ReDim aZ(n)
+    For i = 0 To n
+      aZ(i) = aWxZdroje(aWxVidet(aVyb(i)))
+    Next i
+    sChyba = Cituj(oDoc, aZ(), oWxCitMod.Strany.Text, StylZOkna(oD))
+    If sChyba &lt;&gt; &quot;&quot; Then MsgBox sChyba, 48, &quot;WriSet&quot;
+  ElseIf ZmenenoVDokumentu() Then
+    sChyba = Aktualizuj(oDoc, StylDokumentu(oDoc), False)
+    If sChyba &lt;&gt; &quot;&quot; Then MsgBox sChyba, 48, &quot;WriSet&quot;
+  End If
+  oWxCit = Nothing
+  oWxCitMod = Nothing
+  oD.dispose()
+End Sub
+
+Sub SeznamLiteratury()
+  &apos; Vlozi seznam na misto kurzoru, nebo aktualizuje ten, ktery v dokumentu uz je
+  Dim oDoc As Object, oM As Object, oD As Object, sStyl As String, sChyba As String, bJe As Boolean
+  oDoc = ThisComponent
+  If Not JeText(oDoc) Then Exit Sub
+  If Not MaCitace(oDoc) Then
+    MsgBox Txt(&quot;V dokumentu zatím není žádná citace.&quot;, &quot;There is no citation in the document yet.&quot;), 48, &quot;WriSet&quot;
+    Exit Sub
+  End If
+  bJe = Not IsNull(Oddil(oDoc))
+  oM = CreateUnoService(&quot;com.sun.star.awt.UnoControlDialogModel&quot;)
+  oM.Title = Txt(&quot;WriSet – seznam literatury&quot;, &quot;WriSet – list of references&quot;)
+  oM.Width = 250
+  oM.Height = 76
+  oM.Closeable = True
+  oM.Moveable = True
+  Popisek(oM, &quot;P1&quot;, 8, 10, 60, Txt(&quot;Vzhled citací&quot;, &quot;Citation style&quot;))
+  VzhledCitaci(oM, 70, 8, 172, StylDokumentu(oDoc))
+  Popisek(oM, &quot;P2&quot;, 8, 30, 234, IIf(bJe, Txt(&quot;Seznam v dokumentu se sestaví znovu.&quot;, &quot;The list in the document will be rebuilt.&quot;), Txt(&quot;Seznam se vloží na místo kurzoru.&quot;, &quot;The list will be inserted at the cursor.&quot;)))
+  Tlacitko(oM, &quot;Ano&quot;, 118, 54, 64, IIf(bJe, Txt(&quot;Aktualizovat&quot;, &quot;Update&quot;), Txt(&quot;Vložit&quot;, &quot;Insert&quot;)), 1)
+  Tlacitko(oM, &quot;Ne&quot;, 186, 54, 56, Txt(&quot;Zrušit&quot;, &quot;Cancel&quot;), 2)
+  oM.Ano.DefaultButton = True
+  oD = Zobraz(oM)
+  oWxCitMod = oM
+  If oD.execute() = 1 Then
+    sStyl = StylZOkna(oD)
+    oD.setVisible(False)
+    sChyba = Aktualizuj(oDoc, sStyl, True)
+    If sChyba &lt;&gt; &quot;&quot; Then MsgBox sChyba, 48, &quot;WriSet&quot;
+  End If
+  oWxCitMod = Nothing
+  oD.dispose()
+End Sub
+
+REM ---------- prace s dokumentem, bez oken
+
+Function Cituj(oDoc As Object, aZ As Variant, sStrany As String, sStyl As String) As String
+  &apos; Vlozi citace na misto kurzoru a srovna cislovani, oznaceni a seznam; vrati popis chyby
+  Dim oKurzor As Object, oText As Object, oK As Object, oPole As Object, i As Long, s As String
+  oDoc.getUndoManager().enterUndoContext(Txt(&quot;WriSet: citace&quot;, &quot;WriSet: citation&quot;))
+  On Error GoTo Chyba
+  NastavStyl(oDoc, sStyl)
+  oKurzor = oDoc.getCurrentController().getViewCursor()
+  oText = oKurzor.getText()
+  oK = oText.createTextCursorByRange(oKurzor.getEnd())
+  For i = 0 To UBound(aZ)
+    s = aZ(i)
+    If Pole(s, &quot;vdokumentu&quot;) &lt;&gt; &quot;1&quot; Then s = NastavPole(s, &quot;identifier&quot;, NoveId())
+    oPole = oDoc.createInstance(&quot;com.sun.star.text.TextField.Bibliography&quot;)
+    oPole.Fields = DoPoli(s)
+    oText.insertTextContent(oK, oPole, False)
+    oK.collapseToEnd()
+  Next i
+  s = Trim(sStrany)
+  If s &lt;&gt; &quot;&quot; Then
+    If IsNumeric(Left(s, 1)) Then
+      s = Replace(s, &quot;-&quot;, Chr(8211))
+      If InStr(s, Chr(8211)) + InStr(s, &quot;,&quot;) &gt; 0 Then s = TxtDokumentu(oDoc, &quot;s.&quot;, &quot;pp.&quot;) &amp; Chr(160) &amp; s Else s = TxtDokumentu(oDoc, &quot;s.&quot;, &quot;p.&quot;) &amp; Chr(160) &amp; s
+    End If
+    oText.insertString(oK, &quot;, &quot; &amp; s, False)
+    oK.collapseToEnd()
+  End If
+  oKurzor.gotoRange(oK, False)
+  Cituj = Aktualizuj(oDoc, sStyl, False)
+  oDoc.getUndoManager().leaveUndoContext()
+  Exit Function
+Chyba:
+  Cituj = Error$
+  oDoc.getUndoManager().leaveUndoContext()
+End Function
+
+Function Aktualizuj(oDoc As Object, sStyl As String, bZalozit As Boolean) As String
+  &apos; Srovna oznaceni zdroju v citacich a znovu sestavi seznam; bZalozit = vlozit ho, kdyz v dokumentu neni
+  Dim aR As Variant, sChyba As String, oS As Object, oVyc As Object, oP As Object, sStare As String, sNove As String
+  Dim i As Long, bZmeny As Boolean, bPrepnuto As Boolean
+  aR = CitaceZadost(&quot;seznam&quot;, KopieDokumentu(oDoc) &amp; Chr(10) &amp; sStyl, sChyba)
+  If sChyba &lt;&gt; &quot;&quot; Then
+    Aktualizuj = sChyba
+    Exit Function
+  End If
+  If UBound(aR) &lt; 0 Then Exit Function
+  oDoc.getUndoManager().enterUndoContext(Txt(&quot;WriSet: seznam literatury&quot;, &quot;WriSet: list of references&quot;))
+  On Error GoTo Chyba
+  bZmeny = oDoc.RecordChanges                &apos; sestaveny seznam do sledovanych zmen nepatri
+  If bZmeny Then oDoc.RecordChanges = False
+  bPrepnuto = True
+  NastavStyl(oDoc, sStyl)
+  oVyc = oDoc.getTextFields().createEnumeration()
+  Do While oVyc.hasMoreElements()
+    oP = oVyc.nextElement()
+    If oP.supportsService(&quot;com.sun.star.text.TextField.Bibliography&quot;) Then
+      sStare = PoleUno(oP, &quot;Identifier&quot;)
+      For i = 0 To UBound(aR)
+        If Pole(aR(i), &quot;identifier&quot;) = sStare Then
+          sNove = Pole(aR(i), &quot;novy&quot;)
+          If sNove &lt;&gt; sStare Then NastavPoleUno(oP, &quot;Identifier&quot;, sNove)
+          Exit For
+        End If
+      Next i
+    End If
+  Loop
+  oS = Oddil(oDoc)
+  If IsNull(oS) And bZalozit Then oS = ZalozOddil(oDoc)
+  If Not IsNull(oS) Then NaplnOddil(oDoc, oS, aR, sStyl)
+  oDoc.getTextFields().refresh()
+  If bZmeny Then oDoc.RecordChanges = True
+  oDoc.getUndoManager().leaveUndoContext()
+  Exit Function
+Chyba:
+  Aktualizuj = Error$
+  If bPrepnuto And bZmeny Then oDoc.RecordChanges = True
+  oDoc.getUndoManager().leaveUndoContext()
+End Function
+
+Function TxtDokumentu(oDoc As Object, sCesky As String, sAnglicky As String) As String
+  &apos; Text podle jazyka dokumentu, stejne jako ho pozna prevodnik
+  Select Case oDoc.CharLocale.Language
+    Case &quot;cs&quot;, &quot;sk&quot;
+      TxtDokumentu = sCesky
+    Case &quot;&quot;, &quot;zxx&quot;
+      TxtDokumentu = Txt(sCesky, sAnglicky)
+    Case Else
+      TxtDokumentu = sAnglicky
+  End Select
+End Function
+
+Function ZalozOddil(oDoc As Object) As Object
+  &apos; Nadpis a za nim zamceny oddil, ktery WriSet pri kazde zmene sestavi znovu
+  Dim oKurzor As Object, oText As Object, oK As Object, oS As Object, oStyly As Object, aN As Variant, i As Long, sNadpis As String, s As String
+  oKurzor = oDoc.getCurrentController().getViewCursor()
+  oText = oKurzor.getText()
+  If oText.getImplementationName() &lt;&gt; oDoc.getText().getImplementationName() Then   &apos; v tabulce, ramecku nebo poznamce ne
+    oText = oDoc.getText()
+    oK = oText.createTextCursorByRange(oText.getEnd())
+  Else
+    oK = oText.createTextCursorByRange(oKurzor.getEnd())
+    oK.gotoEndOfParagraph(False)
+  End If
+  oK.gotoStartOfParagraph(True)
+  i = Len(oK.getString())
+  oK.gotoEndOfParagraph(False)
+  If i &gt; 0 Then oText.insertControlCharacter(oK, com.sun.star.text.ControlCharacter.PARAGRAPH_BREAK, False)
+  oStyly = oDoc.getStyleFamilies().getByName(&quot;ParagraphStyles&quot;)
+  sNadpis = &quot;Heading 1&quot;
+  aN = Array(&quot;Nadpis bez čísla&quot;, &quot;Heading without Number&quot;)
+  For i = 1 To 0 Step -1
+    If oStyly.hasByName(aN(i)) Then sNadpis = aN(i)
+  Next i
+  oK.ParaStyleName = sNadpis
+  s = TxtDokumentu(oDoc, &quot;Literatura&quot;, &quot;References&quot;)
+  If oDoc.CharLocale.Language = &quot;sk&quot; Then s = &quot;Literatúra&quot;
+  oText.insertString(oK, s, False)
+  oK.collapseToEnd()
+  oText.insertControlCharacter(oK, com.sun.star.text.ControlCharacter.PARAGRAPH_BREAK, False)
+  oK.ParaStyleName = StylPolozky(oDoc)
+  If oText.compareRegionEnds(oK, oText) = 0 Then       &apos; za zamcenym oddilem na konci dokumentu by neslo psat
+    oText.insertControlCharacter(oK, com.sun.star.text.ControlCharacter.PARAGRAPH_BREAK, False)
+    oK.ParaStyleName = &quot;Standard&quot;
+    oK.goLeft(1, False)
+  End If
+  oS = oDoc.createInstance(&quot;com.sun.star.text.TextSection&quot;)
+  oS.Name = cOddil
+  oK.gotoStartOfParagraph(False)
+  oK.gotoEndOfParagraph(True)
+  oText.insertTextContent(oK, oS, True)      &apos; oddil obali prave tento odstavec
+  ZalozOddil = Oddil(oDoc)
+End Function
+
+Sub NaplnOddil(oDoc As Object, oS As Object, aR As Variant, sStyl As String)
+  Dim oText As Object, oK As Object, i As Long, k As Long, j As Long, s As String, sPol As String
+  oS.IsProtected = False
+  sPol = StylPolozky(oDoc)
+  oText = oS.getAnchor().getText()
+  oK = oText.createTextCursorByRange(oS.getAnchor())
+  If oK.ParaStyleName &lt;&gt; &quot;&quot; Then
+    If oDoc.getStyleFamilies().getByName(&quot;ParagraphStyles&quot;).hasByName(oK.ParaStyleName) And Len(oK.getString()) &gt; 0 Then sPol = oK.ParaStyleName    &apos; styl zvoleny uzivatelem zustane
+  End If
+  oK.setString(&quot;&quot;)
+  oK = oText.createTextCursorByRange(oS.getAnchor().getStart())
+  For i = 0 To UBound(aR)
+    If i &gt; 0 Then oText.insertControlCharacter(oK, com.sun.star.text.ControlCharacter.PARAGRAPH_BREAK, False)
+    oK.ParaStyleName = sPol
+    oK.setPropertyToDefault(&quot;CharPosture&quot;)
+    s = Pole(aR(i), &quot;polozka&quot;)
+    If sStyl = &quot;cislo&quot; Then s = &quot;[&quot; &amp; Pole(aR(i), &quot;cislo&quot;) &amp; &quot;]&quot; &amp; Chr(9) &amp; s
+    Do While s &lt;&gt; &quot;&quot;                         &apos; useky {i}kurzivou{/i}
+      k = InStr(s, &quot;{i}&quot;)
+      If k = 0 Then k = Len(s) + 1
+      If k &gt; 1 Then VlozUsek(oText, oK, Left(s, k - 1), False)
+      s = Mid(s, k + 3)
+      If s &lt;&gt; &quot;&quot; Then
+        j = InStr(s, &quot;{/i}&quot;)
+        If j = 0 Then j = Len(s) + 1
+        VlozUsek(oText, oK, Left(s, j - 1), True)
+        s = Mid(s, j + 4)
+      End If
+    Loop
+  Next i
+  oS.IsProtected = True
+End Sub
+
+Sub VlozUsek(oText As Object, oK As Object, s As String, bKurziva As Boolean)
+  oText.insertString(oK, s, True)
+  If bKurziva Then
+    oK.CharPosture = com.sun.star.awt.FontSlant.ITALIC
+  Else
+    oK.setPropertyToDefault(&quot;CharPosture&quot;)
+  End If
+  oK.collapseToEnd()
+End Sub
+
+Function StylPolozky(oDoc As Object) As String
+  &apos; Styl Literatura ze sablony WriSetu; kdyz v dokumentu neni, zalozi se
+  Dim oStyly As Object, oStyl As Object, sJmeno As String
+  Dim aT(0) As New com.sun.star.style.TabStop
+  oStyly = oDoc.getStyleFamilies().getByName(&quot;ParagraphStyles&quot;)
+  StylPolozky = &quot;Literatura&quot;
+  If oStyly.hasByName(&quot;Literatura&quot;) Then Exit Function
+  StylPolozky = &quot;References&quot;
+  If oStyly.hasByName(&quot;References&quot;) Then Exit Function
+  sJmeno = Txt(&quot;Literatura&quot;, &quot;References&quot;)
+  StylPolozky = sJmeno
+  oStyl = oDoc.createInstance(&quot;com.sun.star.style.ParagraphStyle&quot;)
+  oStyly.insertByName(sJmeno, oStyl)
+  oStyl.ParentStyle = &quot;Standard&quot;
+  oStyl.ParaLeftMargin = 1000
+  oStyl.ParaFirstLineIndent = -1000
+  oStyl.ParaTopMargin = 0
+  oStyl.ParaBottomMargin = 150
+  oStyl.ParaAdjust = com.sun.star.style.ParagraphAdjust.LEFT
+  aT(0).Position = 0
+  aT(0).Alignment = com.sun.star.style.TabAlign.LEFT
+  oStyl.ParaTabStops = aT()
+End Function
+
+Function Oddil(oDoc As Object) As Object
+  Dim aN As Variant, i As Long
+  Oddil = Nothing
+  aN = oDoc.getTextSections().getElementNames()
+  For i = 0 To UBound(aN)
+    If Left(aN(i), Len(cOddil)) = cOddil Then
+      Oddil = oDoc.getTextSections().getByName(aN(i))
+      Exit Function
+    End If
+  Next i
+End Function
+
+Function VSeznamu(oDoc As Object) As Boolean
+  Dim oS As Object
+  On Error GoTo Nic
+  oS = oDoc.getCurrentController().getViewCursor().TextSection
+  If Not IsNull(oS) Then VSeznamu = (Left(oS.Name, Len(cOddil)) = cOddil)
+Nic:
+End Function
+
+Function JeText(oDoc As Object) As Boolean
+  JeText = False
+  If IsNull(oDoc) Then Exit Function
+  If oDoc.supportsService(&quot;com.sun.star.text.TextDocument&quot;) Then
+    JeText = True
+    Exit Function
+  End If
+  MsgBox Txt(&quot;WriSet funguje jen s textovým dokumentem.&quot;, &quot;WriSet works only with a text document.&quot;), 48, &quot;WriSet&quot;
+End Function
+
+Function MaCitace(oDoc As Object) As Boolean
+  Dim oVyc As Object
+  MaCitace = True
+  oVyc = oDoc.getTextFields().createEnumeration()
+  Do While oVyc.hasMoreElements()
+    If oVyc.nextElement().supportsService(&quot;com.sun.star.text.TextField.Bibliography&quot;) Then Exit Function
+  Loop
+  MaCitace = False
+End Function
+
+Function StylDokumentu(oDoc As Object) As String
+  &apos; cislo = [1], autor = (Novak, 2020); dokument bez citaci zacina cisly
+  StylDokumentu = &quot;cislo&quot;
+  If Not MaCitace(oDoc) Then Exit Function
+  If Not oDoc.createInstance(&quot;com.sun.star.text.FieldMaster.Bibliography&quot;).IsNumberEntries Then StylDokumentu = &quot;autor&quot;
+End Function
+
+Sub NastavStyl(oDoc As Object, sStyl As String)
+  Dim oP As Object
+  oP = oDoc.createInstance(&quot;com.sun.star.text.FieldMaster.Bibliography&quot;)
+  oP.IsNumberEntries = (sStyl = &quot;cislo&quot;)
+  oP.IsSortByPosition = True
+  oP.BracketBefore = IIf(sStyl = &quot;cislo&quot;, &quot;[&quot;, &quot;(&quot;)
+  oP.BracketAfter = IIf(sStyl = &quot;cislo&quot;, &quot;]&quot;, &quot;)&quot;)
+End Sub
+
+Sub ZmenZdroj(oDoc As Object, sId As String, sZdroj As String)
+  &apos; Upraveny zdroj se zapise do vsech jeho citaci
+  Dim oVyc As Object, oP As Object
+  oDoc.getUndoManager().enterUndoContext(Txt(&quot;WriSet: úprava zdroje&quot;, &quot;WriSet: source edited&quot;))
+  On Error GoTo Nic
+  oVyc = oDoc.getTextFields().createEnumeration()
+  Do While oVyc.hasMoreElements()
+    oP = oVyc.nextElement()
+    If oP.supportsService(&quot;com.sun.star.text.TextField.Bibliography&quot;) Then
+      If PoleUno(oP, &quot;Identifier&quot;) = sId Then oP.Fields = DoPoli(sZdroj)
+    End If
+  Loop
+Nic:
+  oDoc.getUndoManager().leaveUndoContext()
+End Sub
+
+REM ---------- zdroje jako text
+
+Function Pole(sZdroj As String, sJmeno As String) As String
+  Dim s As String, i As Long, j As Long
+  s = Chr(10) &amp; sZdroj &amp; Chr(10)
+  i = InStr(1, s, Chr(10) &amp; sJmeno &amp; &quot;=&quot;, 0)
+  If i = 0 Then Exit Function
+  i = i + Len(sJmeno) + 2
+  j = InStr(i, s, Chr(10))
+  Pole = Mid(s, i, j - i)
+End Function
+
+Function NastavPole(sZdroj As String, sJmeno As String, sHodnota As String) As String
+  Dim aR As Variant, i As Long, s As String
+  aR = Split(sZdroj, Chr(10))
+  For i = 0 To UBound(aR)
+    If aR(i) &lt;&gt; &quot;&quot; And Left(aR(i), Len(sJmeno) + 1) &lt;&gt; sJmeno &amp; &quot;=&quot; Then s = s &amp; aR(i) &amp; Chr(10)
+  Next i
+  If sHodnota &lt;&gt; &quot;&quot; Then s = s &amp; sJmeno &amp; &quot;=&quot; &amp; sHodnota &amp; Chr(10)
+  NastavPole = s
+End Function
+
+Function JmenoUno(s As String) As String
+  &apos; nazev pole z ODF na nazev v rozhrani Writeru
+  Select Case s
+    Case &quot;isbn&quot;, &quot;url&quot;
+      JmenoUno = UCase(s)
+    Case &quot;report-type&quot;
+      JmenoUno = &quot;Report_Type&quot;
+    Case &quot;identifier&quot;, &quot;author&quot;, &quot;title&quot;, &quot;year&quot;, &quot;publisher&quot;, &quot;address&quot;, &quot;booktitle&quot;, &quot;chapter&quot;, &quot;edition&quot;, &quot;editor&quot;, &quot;howpublished&quot;, &quot;institution&quot;, &quot;journal&quot;, &quot;month&quot;, &quot;note&quot;, &quot;annote&quot;, &quot;number&quot;, &quot;organizations&quot;, &quot;pages&quot;, &quot;school&quot;, &quot;series&quot;, &quot;volume&quot;, &quot;custom1&quot;, &quot;custom2&quot;, &quot;custom3&quot;, &quot;custom4&quot;, &quot;custom5&quot;
+      JmenoUno = UCase(Left(s, 1)) &amp; Mid(s, 2)
+  End Select
+End Function
+
+Function DoPoli(sZdroj As String) As Variant
+  Dim aR As Variant, aT As Variant, i As Long, k As Long, n As Long, s As String
+  Dim aP() As Variant, oV As Object
+  aR = Split(sZdroj, Chr(10))
+  aT = Split(cTypy, &quot; &quot;)
+  ReDim aP(UBound(aR) + 1)
+  aP(0) = CreateUnoStruct(&quot;com.sun.star.beans.PropertyValue&quot;)
+  aP(0).Name = &quot;BibiliographicType&quot;          &apos; preklep je v rozhrani LibreOffice
+  aP(0).Value = CInt(10)
+  For i = 0 To UBound(aT)
+    If aT(i) = Pole(sZdroj, &quot;bibliography-type&quot;) Then aP(0).Value = CInt(i)
+  Next i
+  n = 0
+  For i = 0 To UBound(aR)
+    k = InStr(aR(i), &quot;=&quot;)
+    If k &gt; 1 Then
+      s = JmenoUno(Left(aR(i), k - 1))
+      If s &lt;&gt; &quot;&quot; Then
+        n = n + 1
+        oV = CreateUnoStruct(&quot;com.sun.star.beans.PropertyValue&quot;)
+        oV.Name = s
+        oV.Value = Mid(aR(i), k + 1)
+        aP(n) = oV
+      End If
+    End If
+  Next i
+  ReDim Preserve aP(n)
+  DoPoli = aP()
+End Function
+
+Function PoleUno(oP As Object, sJmeno As String) As String
+  Dim aF As Variant, i As Long
+  aF = oP.Fields
+  For i = 0 To UBound(aF)
+    If aF(i).Name = sJmeno Then PoleUno = aF(i).Value
+  Next i
+End Function
+
+Sub NastavPoleUno(oP As Object, sJmeno As String, sHodnota As String)
+  Dim aF As Variant, i As Long
+  aF = oP.Fields
+  For i = 0 To UBound(aF)
+    If aF(i).Name = sJmeno Then aF(i).Value = sHodnota
+  Next i
+  oP.Fields = aF
+End Sub
+
+Function NoveId() As String
+  Randomize
+  NoveId = &quot;wriset-&quot; &amp; Format(Now(), &quot;YYYYMMDDHHMMSS&quot;) &amp; &quot;-&quot; &amp; CStr(Int(Rnd() * 1000000000))
+End Function
+
+Function Pripoj(aA As Variant, aB As Variant) As Variant
+  &apos; Druhy seznam za prvni; zdroj se stejnym autorem, nazvem a rokem se neopakuje
+  Dim aR() As String, i As Long, n As Long, sKlice As String, s As String
+  ReDim aR(UBound(aA) + UBound(aB) + 2)
+  n = -1
+  sKlice = Chr(10)
+  For i = 0 To UBound(aA)
+    n = n + 1
+    aR(n) = aA(i)
+    sKlice = sKlice &amp; KlicZdroje(aA(i)) &amp; Chr(10)
+  Next i
+  For i = 0 To UBound(aB)
+    s = KlicZdroje(aB(i))
+    If InStr(1, sKlice, Chr(10) &amp; s &amp; Chr(10), 0) = 0 Then
+      n = n + 1
+      aR(n) = aB(i)
+      sKlice = sKlice &amp; s &amp; Chr(10)
+    End If
+  Next i
+  If n &lt; 0 Then
+    Pripoj = Array()
+  Else
+    ReDim Preserve aR(n)
+    Pripoj = aR()
+  End If
+End Function
+
+Function KlicZdroje(s As String) As String
+  KlicZdroje = LCase(Pole(s, &quot;author&quot;) &amp; &quot;|&quot; &amp; Pole(s, &quot;title&quot;) &amp; &quot;|&quot; &amp; Pole(s, &quot;year&quot;) &amp; &quot;|&quot; &amp; Pole(s, &quot;booktitle&quot;) &amp; &quot;|&quot; &amp; Pole(s, &quot;edition&quot;))
+End Function
+
+REM ---------- spojeni s prevodnikem
+
+Function ZdrojeDokumentu(oDoc As Object, sChyba As String) As Variant
+  Dim aR As Variant, i As Long
+  ZdrojeDokumentu = Array()
+  If Not MaCitace(oDoc) Then Exit Function
+  aR = CitaceZadost(&quot;dokument&quot;, KopieDokumentu(oDoc), sChyba)
+  For i = 0 To UBound(aR)
+    aR(i) = NastavPole(aR(i), &quot;vdokumentu&quot;, &quot;1&quot;)
+  Next i
+  ZdrojeDokumentu = aR
+End Function
+
+Function KopieDokumentu(oDoc As Object) As String
+  Dim sCesta As String
+  Dim aArg(0) As New com.sun.star.beans.PropertyValue
+  sCesta = Docasny(&quot;citace&quot;) &amp; &quot;.odt&quot;
+  aArg(0).Name = &quot;FilterName&quot;
+  aArg(0).Value = &quot;writer8&quot;
+  oDoc.storeToURL(ConvertToURL(sCesta), aArg())
+  KopieDokumentu = sCesta
+End Function
+
+Function CitaceZadost(sCo As String, sZadani As String, sChyba As String) As Variant
+  &apos; Vrati pole zaznamu; kopii dokumentu, ktera byla v zadani, smaze
+  Dim sSoubor As String, sText As String, s As String, aR As Variant, aZ() As String, i As Long, n As Long
+  CitaceZadost = Array()
+  sSoubor = Docasny(&quot;zadost&quot;)
+  Zapis(sSoubor, sZadani)
+  Prevodnik(&quot;--citace &quot; &amp; sCo &amp; &quot; &quot;&quot;&quot; &amp; sSoubor &amp; &quot;&quot;&quot;&quot;, True)
+  sText = PrectiStav(sSoubor)
+  If FileExists(sSoubor) Then Kill sSoubor
+  s = Split(sZadani, Chr(10))(0)
+  If InStr(s, GetPathSeparator() &amp; &quot;wriset-citace-&quot;) &gt; 0 And FileExists(s) Then Kill s
+  If Left(sText, 5) = &quot;CHYBA&quot; Then
+    sChyba = Mid(sText, 7)
+    Exit Function
+  ElseIf Left(sText, 2) &lt;&gt; &quot;OK&quot; Then
+    sChyba = Txt(&quot;Převodník se nespustil.&quot;, &quot;The converter did not start.&quot;) &amp; Chr(10) &amp; BezPythonu()
+    Exit Function
+  End If
+  aR = Split(Mid(sText, 4), Chr(10) &amp; Chr(10))
+  n = -1
+  ReDim aZ(UBound(aR) + 1)
+  For i = 0 To UBound(aR)
+    If InStr(aR(i), &quot;=&quot;) &gt; 0 Then
+      n = n + 1
+      aZ(n) = aR(i)
+    End If
+  Next i
+  If n &lt; 0 Then Exit Function
+  ReDim Preserve aZ(n)
+  CitaceZadost = aZ()
+End Function
+
+Function NactiCestuBib() As String
+  Dim s As String
+  s = SlozkaNastaveni() &amp; GetPathSeparator() &amp; &quot;literatura.txt&quot;
+  If FileExists(s) Then
+    s = PrectiStav(s)
+    If s &lt;&gt; &quot;&quot; Then
+      If FileExists(s) Then NactiCestuBib = s
+    End If
+  End If
+End Function
+
+Function JmenoSouboru(sCesta As String) As String
+  Dim aC As Variant
+  If sCesta = &quot;&quot; Then Exit Function
+  aC = Split(sCesta, GetPathSeparator())
+  JmenoSouboru = aC(UBound(aC))
+End Function
+
+Sub UlozCestuBib(sCesta As String)
+  Dim s As String
+  On Error GoTo Nic
+  s = SlozkaNastaveni() &amp; GetPathSeparator() &amp; &quot;literatura.txt&quot;
+  If FileExists(s) Then Kill s
+  Zapis(s, sCesta)
+Nic:
+End Sub
+
+REM ---------- okna
+
+Function OknoCitaci(sStyl As String, sBib As String) As Object
+  Dim oM As Object, oD As Object
+  oM = CreateUnoService(&quot;com.sun.star.awt.UnoControlDialogModel&quot;)
+  oM.Title = Txt(&quot;WriSet – vložit citaci&quot;, &quot;WriSet – insert citation&quot;)
+  oM.Width = 330
+  oM.Height = 232
+  oM.Closeable = True
+  oM.Moveable = True
+  Popisek(oM, &quot;P1&quot;, 8, 10, 40, Txt(&quot;Hledat&quot;, &quot;Search&quot;))
+  Prvek(oM, &quot;Edit&quot;, &quot;Hledat&quot;, 50, 8, 272, 13)
+  Prvek(oM, &quot;ListBox&quot;, &quot;Zdroje&quot;, 8, 26, 314, 106)
+  oM.Zdroje.MultiSelection = True
+  Tlacitko(oM, &quot;Novy&quot;, 8, 138, 64, Txt(&quot;Nový zdroj…&quot;, &quot;New source…&quot;), 0)
+  Tlacitko(oM, &quot;Upravit&quot;, 76, 138, 64, Txt(&quot;Upravit…&quot;, &quot;Edit…&quot;), 0)
+  Tlacitko(oM, &quot;Bib&quot;, 144, 138, 76, Txt(&quot;Načíst .bib…&quot;, &quot;Load .bib…&quot;), 0)
+  Popisek(oM, &quot;Soubor&quot;, 226, 141, 96, JmenoSouboru(sBib))
+  Popisek(oM, &quot;P2&quot;, 8, 166, 92, Txt(&quot;Strany (nepovinné)&quot;, &quot;Pages (optional)&quot;))
+  Prvek(oM, &quot;Edit&quot;, &quot;Strany&quot;, 104, 164, 60, 13)
+  Popisek(oM, &quot;P3&quot;, 8, 184, 92, Txt(&quot;Vzhled citací v dokumentu&quot;, &quot;Citation style&quot;))
+  VzhledCitaci(oM, 104, 182, 218, sStyl)
+  Tlacitko(oM, &quot;Vlozit&quot;, 198, 208, 60, Txt(&quot;Vložit&quot;, &quot;Insert&quot;), 0)
+  Tlacitko(oM, &quot;Zavrit&quot;, 262, 208, 60, Txt(&quot;Zavřít&quot;, &quot;Close&quot;), 2)
+  oM.Vlozit.DefaultButton = True
+  oWxCitMod = oM
+  oD = Zobraz(oM)
+  Napoj(oD, &quot;Vlozit&quot;, 1)
+  Napoj(oD, &quot;Novy&quot;, 2)
+  Napoj(oD, &quot;Upravit&quot;, 3)
+  Napoj(oD, &quot;Bib&quot;, 4)
+  oD.getControl(&quot;Hledat&quot;).addTextListener(CreateUnoListener(&quot;WxHledat_&quot;, &quot;com.sun.star.awt.XTextListener&quot;))
+  OknoCitaci = oD
+End Function
+
+Sub Napoj(oD As Object, sJmeno As String, nAkce As Integer)
+  oD.getControl(sJmeno).setActionCommand(CStr(nAkce))
+  oD.getControl(sJmeno).addActionListener(CreateUnoListener(&quot;WxCitace_&quot;, &quot;com.sun.star.awt.XActionListener&quot;))
+End Sub
+
+Sub WxCitace_actionPerformed(oUdalost)
+  nWxCitAkce = CInt(oUdalost.ActionCommand)
+  oWxCit.endExecute()
+End Sub
+Sub WxCitace_disposing(oUdalost)
+End Sub
+
+Sub WxHledat_textChanged(oUdalost)
+  NaplnZdroje()
+End Sub
+Sub WxHledat_disposing(oUdalost)
+End Sub
+
+Sub NaplnZdroje()
+  &apos; Do nabidky da zdroje, ve kterych jsou vsechna hledana slova
+  Dim aSlova As Variant, aT() As String, aI() As Long, i As Long, k As Long, n As Long, bJe As Boolean, s As String
+  aSlova = Split(LCase(Trim(oWxCitMod.Hledat.Text)), &quot; &quot;)
+  ReDim aT(UBound(aWxZdroje) + 1)
+  ReDim aI(UBound(aWxZdroje) + 1)
+  n = -1
+  For i = 0 To UBound(aWxZdroje)
+    s = LCase(aWxZdroje(i))
+    bJe = True
+    For k = 0 To UBound(aSlova)
+      If InStr(s, aSlova(k)) = 0 Then bJe = False
+    Next k
+    If bJe Then
+      n = n + 1
+      aT(n) = PopisZdroje(aWxZdroje(i))
+      aI(n) = i
+    End If
+  Next i
+  aWxVidet = aI()
+  If n &lt; 0 Then
+    oWxCitMod.Zdroje.StringItemList = Array()
+  Else
+    ReDim Preserve aT(n)
+    oWxCitMod.Zdroje.StringItemList = aT()
+    If n = 0 Then oWxCitMod.Zdroje.SelectedItems = Array(0)
+  End If
+End Sub
+
+Function PopisZdroje(s As String) As String
+  Dim p As String
+  p = Pole(s, &quot;popis&quot;)
+  If p = &quot;&quot; Then
+    p = Pole(s, &quot;author&quot;)
+    If p = &quot;&quot; Then p = Pole(s, &quot;organizations&quot;)
+    If Pole(s, &quot;year&quot;) &lt;&gt; &quot;&quot; Then p = p &amp; IIf(p = &quot;&quot;, &quot;&quot;, &quot;, &quot;) &amp; Pole(s, &quot;year&quot;)
+    p = p &amp; IIf(p = &quot;&quot;, &quot;&quot;, &quot; – &quot;) &amp; Pole(s, &quot;title&quot;)
+  End If
+  PopisZdroje = p
+End Function
+
+Function ZmenenoVDokumentu() As Boolean
+  Dim i As Long
+  For i = 0 To UBound(aWxZdroje)
+    If Pole(aWxZdroje(i), &quot;zmeneno&quot;) = &quot;1&quot; Then ZmenenoVDokumentu = True
+  Next i
+End Function
+
+Sub VzhledCitaci(oM As Object, nX As Long, nY As Long, nS As Long, sStyl As String)
+  Prvek(oM, &quot;ListBox&quot;, &quot;Vzhled&quot;, nX, nY, nS, 13)
+  oM.Vzhled.Dropdown = True
+  oM.Vzhled.StringItemList = Array(Txt(&quot;[1] – čísla v pořadí citování&quot;, &quot;[1] – numbers in order of citation&quot;), Txt(&quot;(Novák, 2020) – autor a rok, seznam podle abecedy&quot;, &quot;(Smith, 2020) – author and year, alphabetical list&quot;))
+  oM.Vzhled.SelectedItems = Array(IIf(sStyl = &quot;cislo&quot;, 0, 1))
+End Sub
+
+Function StylZOkna(oD As Object) As String
+  StylZOkna = &quot;cislo&quot;
+  If oD.getControl(&quot;Vzhled&quot;).getSelectedItemPos() = 1 Then StylZOkna = &quot;autor&quot;
+End Function
+
+Function UpravZdroj(sZdroj As String) As String
+  &apos; Formular s udaji o zdroji; prazdny vysledek = zruseno
+  Dim oM As Object, oD As Object, s As String, nAut As Long, nEd As Long, nVys As Integer, sKam As String, aKde As Variant
+  s = sZdroj
+  nAut = PocetRadku(Pole(s, &quot;author&quot;), cMaxAut)
+  nEd = PocetRadku(Pole(s, &quot;editor&quot;), cMaxEd)
+  Do
+    oM = OknoZdroje(s, nAut, nEd)
+    oD = Zobraz(oM)
+    oWxZdroj = oD
+    NapojZdroj(oD, &quot;author_dalsi_radek&quot;, 1)
+    NapojZdroj(oD, &quot;editor_dalsi_radek&quot;, 2)
+    If Not IsEmpty(aKde) Then oD.setPosSize(aKde.X, aKde.Y, 0, 0, 3)      &apos; s dalsim radkem zustane na miste
+    If sKam &lt;&gt; &quot;&quot; Then oD.getControl(sKam).setFocus()
+    nWxZdrojAkce = 0
+    nVys = oD.execute()
+    aKde = oD.getPosSize()
+    If nVys = 1 Or nWxZdrojAkce &gt; 0 Then s = PrectiFormular(s, oD, oM, nAut, nEd)
+    oD.dispose()
+    If nWxZdrojAkce = 1 Then                 &apos; dalsi autor
+      nAut = nAut + 1
+      sKam = &quot;author_&quot; &amp; nAut &amp; &quot;_p&quot;
+    ElseIf nWxZdrojAkce = 2 Then
+      nEd = nEd + 1
+      sKam = &quot;editor_&quot; &amp; nEd &amp; &quot;_p&quot;
+    ElseIf nVys &lt;&gt; 1 Then
+      Exit Do
+    ElseIf Pole(s, &quot;title&quot;) &lt;&gt; &quot;&quot; Then
+      s = NastavPole(s, &quot;popis&quot;, &quot;&quot;)
+      If Pole(s, &quot;vdokumentu&quot;) = &quot;1&quot; Then s = NastavPole(s, &quot;zmeneno&quot;, &quot;1&quot;)
+      UpravZdroj = s
+      Exit Do
+    Else
+      MsgBox Txt(&quot;Vyplňte název.&quot;, &quot;Fill in the title.&quot;), 48, &quot;WriSet&quot;
+      sKam = &quot;title&quot;
+    End If
+  Loop
+  oWxZdroj = Nothing
+End Function
+
+Sub NapojZdroj(oD As Object, sJmeno As String, nAkce As Integer)
+  If Not oD.getModel().hasByName(sJmeno) Then Exit Sub
+  oD.getControl(sJmeno).setActionCommand(CStr(nAkce))
+  oD.getControl(sJmeno).addActionListener(CreateUnoListener(&quot;WxZdroj_&quot;, &quot;com.sun.star.awt.XActionListener&quot;))
+End Sub
+
+Sub WxZdroj_actionPerformed(oUdalost)
+  nWxZdrojAkce = CInt(oUdalost.ActionCommand)
+  oWxZdroj.endExecute()
+End Sub
+Sub WxZdroj_disposing(oUdalost)
+End Sub
+
+Function PrectiFormular(sZdroj As String, oD As Object, oM As Object, nAut As Long, nEd As Long) As String
+  Dim s As String, aT As Variant, aP As Variant, i As Long
+  s = sZdroj
+  aT = Split(TypyNabidky(Pole(s, &quot;bibliography-type&quot;)), &quot; &quot;)
+  s = NastavPole(s, &quot;bibliography-type&quot;, aT(oD.getControl(&quot;bibliography-type&quot;).getSelectedItemPos()))
+  aP = PoleFormulare()
+  For i = 0 To UBound(aP) Step 2
+    s = NastavPole(s, aP(i), Trim(oM.getByName(aP(i)).Text))
+  Next i
+  s = NastavPole(s, &quot;author&quot;, JmenaZOkna(oM, &quot;author&quot;, nAut))
+  PrectiFormular = NastavPole(s, &quot;editor&quot;, JmenaZOkna(oM, &quot;editor&quot;, nEd))
+End Function
+
+Function Jmena(sJmena As String) As Variant
+  &apos; &quot;Novak, Jan; Mala, Eva&quot; na jednotlive osoby; zdroje z Writeru mohou mit mezi nimi &quot; and &quot;
+  Dim s As String
+  s = sJmena
+  If InStr(s, &quot;;&quot;) = 0 And UBound(Split(s, &quot;,&quot;)) &gt; 1 Then s = Replace(s, &quot; and &quot;, &quot;;&quot;)
+  Jmena = Split(s, &quot;;&quot;)
+End Function
+
+Function PocetRadku(sJmena As String, nMax As Long) As Long
+  Dim n As Long
+  n = UBound(Jmena(sJmena)) + 1
+  If n &lt; 1 Then n = 1
+  If n &gt; nMax Then n = nMax + 1              &apos; posledni radek drzi vsechny zbyle
+  PocetRadku = n
+End Function
+
+Function JmenaZOkna(oM As Object, sPole As String, nRadku As Long) As String
+  Dim i As Long, n As Long, sP As String, sK As String, sVse As String, nMax As Long
+  nMax = IIf(sPole = &quot;author&quot;, cMaxAut, cMaxEd)
+  For i = 1 To nRadku
+    If i &gt; nMax Then
+      sP = Trim(oM.getByName(sPole &amp; &quot;_&quot; &amp; i &amp; &quot;_p&quot;).Text)
+      If sP &lt;&gt; &quot;&quot; Then sVse = sVse &amp; IIf(sVse = &quot;&quot;, &quot;&quot;, &quot;; &quot;) &amp; sP
+    Else
+      sP = Trim(Replace(oM.getByName(sPole &amp; &quot;_&quot; &amp; i &amp; &quot;_p&quot;).Text, &quot;;&quot;, &quot; &quot;))
+      sK = Trim(Replace(oM.getByName(sPole &amp; &quot;_&quot; &amp; i &amp; &quot;_k&quot;).Text, &quot;;&quot;, &quot; &quot;))
+      If sP = &quot;&quot; Then
+        sP = sK                              &apos; vyplnene jen jmeno
+        sK = &quot;&quot;
+      End If
+      If sK &lt;&gt; &quot;&quot; Then sP = Trim(Replace(sP, &quot;,&quot;, &quot; &quot;)) &amp; &quot;, &quot; &amp; sK
+      If sP &lt;&gt; &quot;&quot; Then sVse = sVse &amp; IIf(sVse = &quot;&quot;, &quot;&quot;, &quot;; &quot;) &amp; sP
+    End If
+  Next i
+  JmenaZOkna = sVse
+End Function
+
+Sub RadkyJmen(oM As Object, sPole As String, sNazev As String, sDalsi As String, sJmena As String, nRadku As Long, nY As Long)
+  &apos; Kazda osoba ma radek se zvlastnim polem pro prijmeni a pro jmeno
+  Dim aJ As Variant, i As Long, k As Long, nMax As Long, t As String, sP As String
+  nMax = IIf(sPole = &quot;author&quot;, cMaxAut, cMaxEd)
+  aJ = Jmena(sJmena)
+  For i = 1 To nRadku
+    t = &quot;&quot;
+    If i - 1 &lt;= UBound(aJ) Then t = Trim(aJ(i - 1))
+    sP = sPole &amp; &quot;_&quot; &amp; i
+    Popisek(oM, sP &amp; &quot;_l&quot;, 8, nY + 2, 62, IIf(i = 1, sNazev, IIf(i &gt; nMax, Txt(&quot;Další&quot;, &quot;Others&quot;), &quot;&quot;)))
+    If i &gt; nMax Then
+      For k = i To UBound(aJ)
+        t = t &amp; &quot;; &quot; &amp; Trim(aJ(k))
+      Next k
+      Prvek(oM, &quot;Edit&quot;, sP &amp; &quot;_p&quot;, 72, nY, 280, 13)
+      oM.getByName(sP &amp; &quot;_p&quot;).Text = t
+      oM.getByName(sP &amp; &quot;_p&quot;).HelpText = Txt(&quot;Novák, Jan; Malá, Eva&quot;, &quot;Smith, John; Brown, Eve&quot;)
+    Else
+      Prvek(oM, &quot;Edit&quot;, sP &amp; &quot;_p&quot;, 72, nY, 134, 13)
+      Prvek(oM, &quot;Edit&quot;, sP &amp; &quot;_k&quot;, 210, nY, 84, 13)
+      k = InStr(t, &quot;,&quot;)
+      If k = 0 Then k = Len(t) + 1
+      oM.getByName(sP &amp; &quot;_p&quot;).Text = Trim(Left(t, k - 1))
+      oM.getByName(sP &amp; &quot;_k&quot;).Text = Trim(Mid(t, k + 1))
+    End If
+    If i = nRadku And i &lt;= nMax Then
+      Tlacitko(oM, sPole &amp; &quot;_dalsi_radek&quot;, 298, nY - 1, 54, sDalsi, 0)
+      oM.getByName(sPole &amp; &quot;_dalsi_radek&quot;).Height = 15
+    End If
+    nY = nY + 17
+  Next i
+End Sub
+
+Function OknoZdroje(sZdroj As String, nAut As Long, nEd As Long) As Object
+  Dim oM As Object, aP As Variant, aT As Variant, i As Long, nX As Long, nY As Long, sTyp As String, bVlevo As Boolean
+  oM = CreateUnoService(&quot;com.sun.star.awt.UnoControlDialogModel&quot;)
+  oM.Title = Txt(&quot;WriSet – zdroj&quot;, &quot;WriSet – source&quot;)
+  oM.Width = 360
+  oM.Closeable = True
+  oM.Moveable = True
+  sTyp = Pole(sZdroj, &quot;bibliography-type&quot;)
+  If sTyp = &quot;&quot; Then sTyp = &quot;misc&quot;
+  Popisek(oM, &quot;PTyp&quot;, 8, 10, 62, Txt(&quot;Druh&quot;, &quot;Type&quot;))
+  Prvek(oM, &quot;ListBox&quot;, &quot;bibliography-type&quot;, 72, 8, 280, 13)
+  oM.getByName(&quot;bibliography-type&quot;).Dropdown = True
+  oM.getByName(&quot;bibliography-type&quot;).LineCount = 11
+  oM.getByName(&quot;bibliography-type&quot;).StringItemList = NazvyTypu(sTyp)
+  aT = Split(TypyNabidky(sTyp), &quot; &quot;)
+  For i = 0 To UBound(aT)
+    If aT(i) = sTyp Then oM.getByName(&quot;bibliography-type&quot;).SelectedItems = Array(CInt(i))
+  Next i
+  Popisek(oM, &quot;PPrijmeni&quot;, 72, 26, 134, Txt(&quot;Příjmení nebo organizace&quot;, &quot;Surname or organisation&quot;))
+  Popisek(oM, &quot;PJmeno&quot;, 210, 26, 84, Txt(&quot;Jméno&quot;, &quot;First name&quot;))
+  nY = 37
+  RadkyJmen(oM, &quot;author&quot;, Txt(&quot;Autoři&quot;, &quot;Authors&quot;), Txt(&quot;Další autor&quot;, &quot;Add author&quot;), Pole(sZdroj, &quot;author&quot;), nAut, nY)
+  aP = PoleFormulare()
+  bVlevo = True
+  For i = 0 To UBound(aP) Step 2
+    If aP(i) = &quot;title&quot; Or aP(i) = &quot;url&quot; Then &apos; pres celou sirku
+      If Not bVlevo Then nY = nY + 17
+      Popisek(oM, &quot;P&quot; &amp; i, 8, nY + 2, 62, aP(i + 1))
+      Prvek(oM, &quot;Edit&quot;, aP(i), 72, nY, 280, 13)
+      nY = nY + 17
+      bVlevo = True
+      If aP(i) = &quot;title&quot; Then RadkyJmen(oM, &quot;editor&quot;, Txt(&quot;Editoři&quot;, &quot;Editors&quot;), Txt(&quot;Další editor&quot;, &quot;Add editor&quot;), Pole(sZdroj, &quot;editor&quot;), nEd, nY)
+    Else
+      nX = IIf(bVlevo, 8, 184)
+      Popisek(oM, &quot;P&quot; &amp; i, nX, nY + 2, 62, aP(i + 1))
+      Prvek(oM, &quot;Edit&quot;, aP(i), nX + 64, nY, 104, 13)
+      If Not bVlevo Then nY = nY + 17
+      bVlevo = Not bVlevo
+    End If
+    oM.getByName(aP(i)).Text = Pole(sZdroj, aP(i))
+  Next i
+  If Not bVlevo Then nY = nY + 17
+  Popisek(oM, &quot;Rada&quot;, 8, nY + 3, 344, IIf(nAut &gt; cMaxAut Or nEd &gt; cMaxEd, Txt(&quot;Další jména: Novák, Jan; Malá, Eva. &quot;, &quot;Other names: Smith, John; Brown, Eve. &quot;), &quot;&quot;) &amp; Txt(&quot;Organizaci pište celou do prvního pole. Datum citování: 2026-12-30.&quot;, &quot;Write an organisation in the first field. Date viewed: 2026-12-30.&quot;))
+  Tlacitko(oM, &quot;Ulozit&quot;, 228, nY + 20, 60, &quot;OK&quot;, 1)
+  Tlacitko(oM, &quot;Zrusit&quot;, 292, nY + 20, 60, Txt(&quot;Zrušit&quot;, &quot;Cancel&quot;), 2)
+  oM.Ulozit.DefaultButton = True
+  oM.Height = nY + 42
+  OknoZdroje = oM
+End Function
+
+Function PoleFormulare() As Variant
+  &apos; Autori a editori maji vlastni radky
+  PoleFormulare = Array(&quot;title&quot;, Txt(&quot;Název&quot;, &quot;Title&quot;), _
+    &quot;year&quot;, Txt(&quot;Rok&quot;, &quot;Year&quot;), &quot;edition&quot;, Txt(&quot;Vydání&quot;, &quot;Edition&quot;), &quot;address&quot;, Txt(&quot;Místo vydání&quot;, &quot;Place&quot;), &quot;publisher&quot;, Txt(&quot;Nakladatel&quot;, &quot;Publisher&quot;), _
+    &quot;journal&quot;, Txt(&quot;Časopis&quot;, &quot;Journal&quot;), &quot;booktitle&quot;, Txt(&quot;Kniha, sborník&quot;, &quot;Book, proceedings&quot;), &quot;volume&quot;, Txt(&quot;Ročník, svazek&quot;, &quot;Volume&quot;), &quot;number&quot;, Txt(&quot;Číslo&quot;, &quot;Number&quot;), _
+    &quot;pages&quot;, Txt(&quot;Strany&quot;, &quot;Pages&quot;), &quot;series&quot;, Txt(&quot;Edice&quot;, &quot;Series&quot;), &quot;school&quot;, Txt(&quot;Škola&quot;, &quot;School&quot;), &quot;report-type&quot;, Txt(&quot;Druh práce&quot;, &quot;Kind of work&quot;), _
+    &quot;organizations&quot;, Txt(&quot;Organizace&quot;, &quot;Organisation&quot;), &quot;isbn&quot;, Txt(&quot;ISBN nebo ISSN&quot;, &quot;ISBN or ISSN&quot;), &quot;url&quot;, Txt(&quot;Adresa (URL, DOI)&quot;, &quot;Address (URL, DOI)&quot;), _
+    &quot;custom1&quot;, Txt(&quot;Datum citování&quot;, &quot;Date viewed&quot;), &quot;note&quot;, Txt(&quot;Poznámka&quot;, &quot;Note&quot;))
+End Function
+
+Function TypyNabidky(sTyp As String) As String
+  TypyNabidky = cNabidka
+  If sTyp &lt;&gt; &quot;&quot; And InStr(&quot; &quot; &amp; cNabidka &amp; &quot; &quot;, &quot; &quot; &amp; sTyp &amp; &quot; &quot;) = 0 Then TypyNabidky = cNabidka &amp; &quot; &quot; &amp; sTyp
+End Function
+
+Function NazvyTypu(sTyp As String) As Variant
+  Dim s As String
+  s = Txt(&quot;Kniha|Článek v časopise|Příspěvek ve sborníku|Kapitola v knize|Webová stránka|Bakalářská nebo diplomová práce|Disertační práce|Zpráva, norma|Sborník|Jiný zdroj&quot;, _
+    &quot;Book|Journal article|Conference paper|Chapter in a book|Web page|Bachelor’s or master’s thesis|Doctoral thesis|Report, standard|Proceedings|Other source&quot;)
+  If TypyNabidky(sTyp) &lt;&gt; cNabidka Then s = s &amp; &quot;|&quot; &amp; sTyp
+  NazvyTypu = Split(s, &quot;|&quot;)
+End Function
+
+Sub Popisek(oM As Object, sJmeno As String, nX As Long, nY As Long, nS As Long, sText As String)
+  Prvek(oM, &quot;FixedText&quot;, sJmeno, nX, nY, nS, 10)
+  oM.getByName(sJmeno).Label = sText
+End Sub
+
+Sub Tlacitko(oM As Object, sJmeno As String, nX As Long, nY As Long, nS As Long, sText As String, nDruh As Integer)
+  Prvek(oM, &quot;Button&quot;, sJmeno, nX, nY, nS, 16)
+  oM.getByName(sJmeno).Label = sText
+  oM.getByName(sJmeno).PushButtonType = nDruh
+End Sub
+
+Function Zobraz(oM As Object) As Object
+  Dim oD As Object
+  oD = CreateUnoService(&quot;com.sun.star.awt.UnoControlDialog&quot;)
+  oD.setModel(oM)
+  oD.createPeer(CreateUnoService(&quot;com.sun.star.awt.Toolkit&quot;), StarDesktop.getCurrentFrame().getContainerWindow())
+  Zobraz = oD
+End Function
+
+Function VyberBib() As String
+  Dim oV As Object, aF As Variant
+  oV = CreateUnoService(&quot;com.sun.star.ui.dialogs.FilePicker&quot;)
+  oV.appendFilter(&quot;BibTeX (*.bib)&quot;, &quot;*.bib&quot;)
+  oV.appendFilter(Txt(&quot;Všechny soubory&quot;, &quot;All files&quot;), &quot;*.*&quot;)
+  If oV.execute() = 1 Then
+    aF = oV.getFiles()
+    VyberBib = ConvertFromURL(aF(0))
+  End If
+End Function
+</script:module>
